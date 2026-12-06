@@ -1,0 +1,28 @@
+# Dépendances
+/node_modules
+/.pnp
+.pnp.*
+
+# Builds Next.js
+/.next/
+/out/
+/build
+
+# Variables d'environnement (ne jamais envoyer de secrets sur GitHub)
+.env
+.env*.local
+!.env.example
+
+# Journaux et debug
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Système & éditeurs
+.DS_Store
+Thumbs.db
+*.tsbuildinfo
+next-env.d.ts
+
+# Supabase local temporaire
+/supabase/.temp
