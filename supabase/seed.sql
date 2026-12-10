@@ -58,4 +58,4 @@ VALUES
   ('SYS-PLATFORM-CASH-CLEARING', 'platform_cash_clearing', NULL, NULL, 'XAF'),
   ('SYS-WAREHOUSE-OPERATING', 'warehouse_operating_revenue', NULL, NULL, 'XAF'),
   ('SYS-DISPUTE-SUSPENSE', 'dispute_suspense', NULL, NULL, 'XAF')
-ON CONFLICT (account_code) DO NOTHING;
+ON CONFLICT DO NOTHING;

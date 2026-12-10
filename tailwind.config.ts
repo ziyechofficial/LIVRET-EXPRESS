@@ -10,14 +10,14 @@ const config: Config = {
     extend: {
       colors: {
         brand: {
-          forest: "#064E2B",
-          "forest-dark": "#04381E",
-          emerald: "#16A34A",
-          "emerald-soft": "#DCFCE7",
-          orange: "#F97316",
-          "orange-amber": "#F59E0B",
-          "orange-soft": "#FFEDD5",
-          surface: "#F4F7F5",
+          forest: "#071124",
+          "forest-dark": "#040B18",
+          emerald: "#1D63DC",
+          "emerald-soft": "#DBEAFE",
+          orange: "#F5B700",
+          "orange-amber": "#F5B700",
+          "orange-soft": "#FFF3CC",
+          surface: "#F3F5F8",
         },
       },
       borderRadius: {

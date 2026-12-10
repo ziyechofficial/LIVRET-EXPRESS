@@ -3,42 +3,107 @@
 -- et espaces privés Supabase Storage
 -- ============================================================================
 
--- Garde-fou SQL : un livreur ne peut jamais auto-approuver son propre tarif
-CREATE OR REPLACE FUNCTION public.prevent_courier_self_fee_approval()
+-- Garde-fou SQL : contrôle strict des champs modifiables sur deliveries selon le rôle (SECURITY INVOKER)
+CREATE OR REPLACE FUNCTION public.validate_delivery_update_by_role()
 RETURNS trigger
 LANGUAGE plpgsql
-SECURITY DEFINER
+SECURITY INVOKER
 SET search_path = public
 AS $$
 DECLARE
+  v_actor_id uuid;
   v_actor_role public.user_role;
+  v_actor_status public.account_status;
+  v_can_dispatch boolean;
+  v_can_approve_fees boolean;
+  v_can_warehouse boolean;
 BEGIN
-  IF auth.uid() IS NULL THEN
+  IF auth.uid() IS NULL AND current_user NOT IN ('authenticated', 'anon') THEN
     RETURN NEW;
   END IF;
 
-  SELECT role INTO v_actor_role FROM public.profiles WHERE id = auth.uid();
-
-  IF v_actor_role = 'courier' THEN
-    IF NEW.fee_status IS DISTINCT FROM OLD.fee_status
-       AND NEW.fee_status = 'approved' THEN
-      RAISE EXCEPTION 'Un livreur ne peut pas approuver son propre tarif.';
-    END IF;
-    IF NEW.approved_fee_xaf IS DISTINCT FROM OLD.approved_fee_xaf
-       OR NEW.fee_decided_by IS DISTINCT FROM OLD.fee_decided_by
-       OR NEW.fee_decided_at IS DISTINCT FROM OLD.fee_decided_at THEN
-      RAISE EXCEPTION 'Seul un Administrateur habilité ou la Direction peut valider le tarif de livraison.';
-    END IF;
+  v_actor_id := auth.uid();
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentification requise pour modifier une mission de livraison.';
   END IF;
 
-  RETURN NEW;
+  v_actor_role := public.current_user_role();
+  v_actor_status := public.current_user_account_status();
+  v_can_dispatch := public.has_admin_permission('can_dispatch');
+  v_can_approve_fees := public.has_admin_permission('can_approve_courier_fees');
+  v_can_warehouse := public.has_admin_permission('can_manage_warehouse');
+
+  IF v_actor_status IS DISTINCT FROM 'approved' THEN
+    RAISE EXCEPTION 'Compte non approuvé.';
+  END IF;
+
+  IF NEW.order_id IS DISTINCT FROM OLD.order_id
+     OR NEW.assigned_by IS DISTINCT FROM OLD.assigned_by THEN
+    RAISE EXCEPTION 'Les références d''affectation de la livraison ne peuvent pas être modifiées.';
+  END IF;
+
+  IF v_actor_role = 'direction' THEN
+    RETURN NEW;
+  END IF;
+
+  IF v_actor_role = 'courier' THEN
+    IF OLD.courier_id IS DISTINCT FROM v_actor_id OR NEW.courier_id IS DISTINCT FROM OLD.courier_id THEN
+      RAISE EXCEPTION 'Livreur non autorisé sur cette mission.';
+    END IF;
+
+    IF NEW.approved_fee_xaf IS DISTINCT FROM OLD.approved_fee_xaf
+       OR NEW.fee_decided_by IS DISTINCT FROM OLD.fee_decided_by
+       OR NEW.fee_decided_at IS DISTINCT FROM OLD.fee_decided_at
+       OR NEW.fee_decision_note IS DISTINCT FROM OLD.fee_decision_note
+       OR NEW.handover_by IS DISTINCT FROM OLD.handover_by THEN
+      RAISE EXCEPTION 'Seul un Administrateur habilité ou la Direction peut valider le tarif ou la remise en entrepôt.';
+    END IF;
+
+    IF NEW.fee_status IS DISTINCT FROM OLD.fee_status THEN
+      IF NOT (OLD.fee_status IN ('awaiting_proposal', 'rejected') AND NEW.fee_status = 'awaiting_approval' AND NEW.proposed_fee_xaf IS NOT NULL) THEN
+        RAISE EXCEPTION 'Un livreur ne peut que soumettre une proposition de tarif (awaiting_approval).';
+      END IF;
+    ELSIF OLD.fee_status = 'approved' AND NEW.proposed_fee_xaf IS DISTINCT FROM OLD.proposed_fee_xaf THEN
+      RAISE EXCEPTION 'Le tarif proposé ne peut plus être modifié après approbation.';
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  IF v_actor_role = 'admin' THEN
+    IF NEW.courier_id IS DISTINCT FROM OLD.courier_id AND NOT v_can_dispatch THEN
+      RAISE EXCEPTION 'Permission can_dispatch requise pour réaffecter un livreur.';
+    END IF;
+
+    IF (NEW.fee_status IS DISTINCT FROM OLD.fee_status
+        OR NEW.approved_fee_xaf IS DISTINCT FROM OLD.approved_fee_xaf
+        OR NEW.fee_decided_by IS DISTINCT FROM OLD.fee_decided_by
+        OR NEW.fee_decided_at IS DISTINCT FROM OLD.fee_decided_at) THEN
+      IF NOT v_can_approve_fees THEN
+        RAISE EXCEPTION 'Permission can_approve_courier_fees requise pour statuer sur le tarif livreur.';
+      END IF;
+      IF NEW.fee_decided_by IS DISTINCT FROM v_actor_id THEN
+        RAISE EXCEPTION 'Le champ fee_decided_by doit correspondre à l''administrateur authentifié.';
+      END IF;
+    END IF;
+
+    IF NEW.handover_by IS DISTINCT FROM OLD.handover_by THEN
+      IF NOT v_can_warehouse OR NEW.handover_by IS DISTINCT FROM v_actor_id THEN
+        RAISE EXCEPTION 'Permission can_manage_warehouse requise pour attester la remise colis.';
+      END IF;
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'Rôle non autorisé à modifier cette livraison.';
 END;
 $$;
 
-CREATE TRIGGER trg_deliveries_prevent_courier_self_approval
+CREATE TRIGGER trg_deliveries_validate_update_by_role
   BEFORE UPDATE ON public.deliveries
   FOR EACH ROW
-  EXECUTE FUNCTION public.prevent_courier_self_fee_approval();
+  EXECUTE FUNCTION public.validate_delivery_update_by_role();
 
 -- Vue comptable respectant les politiques RLS de l'utilisateur appelant
 ALTER VIEW public.v_ledger_account_balances SET (security_invoker = true);
@@ -99,29 +164,42 @@ CREATE POLICY profiles_insert_policy ON public.profiles
       AND role IN ('merchant_standard', 'closer', 'courier')
       AND account_status = 'pending_review'
       AND is_internal_account = false
+      AND created_by IS NULL
+      AND approved_by IS NULL
+      AND approved_at IS NULL
     )
     OR public.is_direction()
   );
 
+-- Politique sans relecture directe de public.profiles (évite toute récursion RLS)
 CREATE POLICY profiles_update_policy ON public.profiles
   FOR UPDATE
   USING (
     id = auth.uid()
     OR public.is_direction()
-    OR public.has_admin_permission('can_review_kyc')
+    OR (
+      public.has_admin_permission('can_review_kyc')
+      AND id <> auth.uid()
+      AND role NOT IN ('direction', 'admin')
+      AND is_internal_account = false
+    )
   )
   WITH CHECK (
     public.is_direction()
     OR (
       public.has_admin_permission('can_review_kyc')
+      AND id <> auth.uid()
       AND role NOT IN ('direction', 'admin')
       AND is_internal_account = false
     )
     OR (
       id = auth.uid()
       AND role = public.current_user_role()
-      AND account_status = (SELECT p.account_status FROM public.profiles p WHERE p.id = auth.uid())
-      AND is_internal_account = (SELECT p.is_internal_account FROM public.profiles p WHERE p.id = auth.uid())
+      AND account_status = public.current_user_account_status()
+      AND is_internal_account = public.current_user_is_internal()
+      AND created_by IS NOT DISTINCT FROM public.current_user_created_by()
+      AND approved_by IS NOT DISTINCT FROM public.current_user_approved_by()
+      AND approved_at IS NOT DISTINCT FROM public.current_user_approved_at()
     )
   );
 
@@ -151,6 +229,9 @@ CREATE POLICY partner_applications_insert_policy ON public.partner_applications
     user_id = auth.uid()
     AND status = 'pending_review'
     AND requested_role NOT IN ('direction', 'admin')
+    AND reviewed_by IS NULL
+    AND reviewed_at IS NULL
+    AND rejection_reason IS NULL
   );
 
 CREATE POLICY partner_applications_update_policy ON public.partner_applications
@@ -168,7 +249,15 @@ CREATE POLICY kyc_documents_select_policy ON public.kyc_documents
 
 CREATE POLICY kyc_documents_insert_policy ON public.kyc_documents
   FOR INSERT
-  WITH CHECK (user_id = auth.uid());
+  WITH CHECK (
+    user_id = auth.uid()
+    AND EXISTS (
+      SELECT 1 FROM public.partner_applications pa
+      WHERE pa.id = kyc_documents.application_id
+        AND pa.user_id = auth.uid()
+        AND pa.status = 'pending_review'
+    )
+  );
 
 CREATE POLICY legal_documents_select_policy ON public.legal_documents
   FOR SELECT
@@ -218,14 +307,42 @@ CREATE POLICY subscriptions_select_policy ON public.subscriptions
 CREATE POLICY subscriptions_insert_policy ON public.subscriptions
   FOR INSERT
   WITH CHECK (
-    (merchant_id = auth.uid() AND public.is_approved_merchant() AND status = 'pending_initial_payment')
-    OR public.is_direction()
+    (
+      merchant_id = auth.uid()
+      AND public.is_approved_merchant()
+      AND status = 'pending_initial_payment'
+      AND current_period_start IS NULL
+      AND current_period_end IS NULL
+      AND grace_until IS NULL
+      AND external_customer_id IS NULL
+      AND external_subscription_id IS NULL
+      AND cancel_at_period_end = false
+      AND canceled_at IS NULL
+      AND activated_payment_id IS NULL
+      AND activation_source IS NULL
+      AND activated_by IS NULL
+      AND activated_at IS NULL
+    )
+    OR (
+      public.is_direction()
+      AND status = 'pending_initial_payment'
+      AND activated_payment_id IS NULL
+      AND activation_source IS NULL
+      AND activated_by IS NULL
+      AND activated_at IS NULL
+    )
   );
 
+-- Un Administrateur can_verify_local_payments ne peut PAS modifier directement subscriptions.
+-- Seule la Direction peut gérer les états hors activation (grâce, verrouillage, résiliation) ;
+-- le passage à 'active' reste exclusivement réservé au déclencheur de paiement confirmé.
 CREATE POLICY subscriptions_update_policy ON public.subscriptions
   FOR UPDATE
-  USING (public.is_direction() OR public.has_admin_permission('can_verify_local_payments'))
-  WITH CHECK (public.is_direction() OR public.has_admin_permission('can_verify_local_payments'));
+  USING (public.is_direction())
+  WITH CHECK (
+    public.is_direction()
+    AND status IN ('pending_initial_payment', 'grace_period', 'past_due_locked', 'canceled')
+  );
 
 CREATE POLICY subscription_payments_select_policy ON public.subscription_payments
   FOR SELECT
@@ -241,12 +358,33 @@ CREATE POLICY subscription_payments_insert_policy ON public.subscription_payment
     merchant_id = auth.uid()
     AND public.is_approved_merchant()
     AND status = 'pending_verification'
+    AND provider <> 'stripe'
+    AND verified_by IS NULL
+    AND verified_at IS NULL
+    AND verification_notes IS NULL
+    AND billing_period_start IS NULL
+    AND billing_period_end IS NULL
+    AND EXISTS (
+      SELECT 1 FROM public.subscriptions s
+      WHERE s.id = subscription_payments.subscription_id
+        AND s.merchant_id = auth.uid()
+    )
   );
 
 CREATE POLICY subscription_payments_update_policy ON public.subscription_payments
   FOR UPDATE
-  USING (public.is_direction() OR public.has_admin_permission('can_verify_local_payments'))
-  WITH CHECK (public.is_direction() OR public.has_admin_permission('can_verify_local_payments'));
+  USING (
+    status = 'pending_verification'
+    AND provider <> 'stripe'
+    AND (public.is_direction() OR public.has_admin_permission('can_verify_local_payments'))
+  )
+  WITH CHECK (
+    provider <> 'stripe'
+    AND status IN ('confirmed', 'rejected')
+    AND verified_by = auth.uid()
+    AND verified_at IS NOT NULL
+    AND (public.is_direction() OR public.has_admin_permission('can_verify_local_payments'))
+  );
 
 -- ----------------------------------------------------------------------------
 -- 4. BOUTIQUES, INTÉGRATIONS, ZONES, ENTREPÔTS & STOCKS
@@ -259,23 +397,46 @@ CREATE POLICY stores_select_policy ON public.stores
     OR public.is_approved_admin()
   );
 
-CREATE POLICY stores_write_policy ON public.stores
-  FOR ALL
-  USING (merchant_id = auth.uid() OR public.is_direction())
-  WITH CHECK (merchant_id = auth.uid() OR public.is_direction());
+CREATE POLICY stores_insert_policy ON public.stores
+  FOR INSERT
+  WITH CHECK (
+    (merchant_id = auth.uid() AND public.has_active_merchant_subscription(auth.uid()))
+    OR public.is_direction()
+  );
 
+CREATE POLICY stores_update_policy ON public.stores
+  FOR UPDATE
+  USING (
+    (merchant_id = auth.uid() AND public.has_active_merchant_subscription(auth.uid()))
+    OR public.is_direction()
+  )
+  WITH CHECK (
+    (merchant_id = auth.uid() AND public.has_active_merchant_subscription(auth.uid()))
+    OR public.is_direction()
+  );
+
+CREATE POLICY stores_delete_policy ON public.stores
+  FOR DELETE
+  USING (public.is_direction());
+
+-- Les secrets chiffrés d'intégration ne sont lisibles que par le commerçant propriétaire ou la Direction
 CREATE POLICY store_integrations_select_policy ON public.store_integrations
   FOR SELECT
   USING (
     merchant_id = auth.uid()
     OR public.is_direction()
-    OR public.is_approved_admin()
   );
 
 CREATE POLICY store_integrations_write_policy ON public.store_integrations
   FOR ALL
-  USING (merchant_id = auth.uid() OR public.is_direction())
-  WITH CHECK (merchant_id = auth.uid() OR public.is_direction());
+  USING (
+    (merchant_id = auth.uid() AND public.has_active_merchant_subscription(auth.uid()))
+    OR public.is_direction()
+  )
+  WITH CHECK (
+    (merchant_id = auth.uid() AND public.has_active_merchant_subscription(auth.uid()))
+    OR public.is_direction()
+  );
 
 CREATE POLICY geo_zones_select_policy ON public.geo_zones
   FOR SELECT
@@ -304,10 +465,27 @@ CREATE POLICY products_select_policy ON public.products
     OR public.has_admin_permission('can_dispatch')
   );
 
-CREATE POLICY products_write_policy ON public.products
-  FOR ALL
-  USING (merchant_id = auth.uid() OR public.is_direction())
-  WITH CHECK (merchant_id = auth.uid() OR public.is_direction());
+CREATE POLICY products_insert_policy ON public.products
+  FOR INSERT
+  WITH CHECK (
+    (merchant_id = auth.uid() AND public.has_active_merchant_subscription(auth.uid()))
+    OR public.is_direction()
+  );
+
+CREATE POLICY products_update_policy ON public.products
+  FOR UPDATE
+  USING (
+    (merchant_id = auth.uid() AND public.has_active_merchant_subscription(auth.uid()))
+    OR public.is_direction()
+  )
+  WITH CHECK (
+    (merchant_id = auth.uid() AND public.has_active_merchant_subscription(auth.uid()))
+    OR public.is_direction()
+  );
+
+CREATE POLICY products_delete_policy ON public.products
+  FOR DELETE
+  USING (public.is_direction());
 
 CREATE POLICY packaging_types_select_policy ON public.packaging_types
   FOR SELECT
@@ -352,16 +530,29 @@ CREATE POLICY inventory_movements_select_policy ON public.inventory_movements
 
 CREATE POLICY inventory_movements_insert_policy ON public.inventory_movements
   FOR INSERT
-  WITH CHECK (public.is_direction() OR public.has_admin_permission('can_manage_warehouse'));
+  WITH CHECK (
+    performed_by = auth.uid()
+    AND (public.is_direction() OR public.has_admin_permission('can_manage_warehouse'))
+  );
 
 CREATE POLICY warehouse_incidents_select_policy ON public.warehouse_incidents
   FOR SELECT
   USING (public.is_direction() OR public.has_admin_permission('can_manage_warehouse'));
 
-CREATE POLICY warehouse_incidents_write_policy ON public.warehouse_incidents
-  FOR ALL
+CREATE POLICY warehouse_incidents_insert_policy ON public.warehouse_incidents
+  FOR INSERT
+  WITH CHECK (
+    reported_by = auth.uid()
+    AND (public.is_direction() OR public.has_admin_permission('can_manage_warehouse'))
+  );
+
+CREATE POLICY warehouse_incidents_update_policy ON public.warehouse_incidents
+  FOR UPDATE
   USING (public.is_direction() OR public.has_admin_permission('can_manage_warehouse'))
-  WITH CHECK (public.is_direction() OR public.has_admin_permission('can_manage_warehouse'));
+  WITH CHECK (
+    (public.is_direction() OR public.has_admin_permission('can_manage_warehouse'))
+    AND (status <> 'resolved' OR resolved_by = auth.uid())
+  );
 
 -- ----------------------------------------------------------------------------
 -- 5. COMMANDES, LIVRAISONS & PREUVES PHOTO PRIVÉES
@@ -382,7 +573,16 @@ CREATE POLICY orders_select_policy ON public.orders
 CREATE POLICY orders_insert_policy ON public.orders
   FOR INSERT
   WITH CHECK (
-    merchant_id = auth.uid()
+    (
+      merchant_id = auth.uid()
+      AND status = 'new'
+      AND confirmed_by IS NULL
+      AND confirmed_at IS NULL
+      AND prepared_by IS NULL
+      AND prepared_at IS NULL
+      AND closer_id IS NULL
+      AND warehouse_id IS NULL
+    )
     OR public.is_direction()
     OR public.has_admin_permission('can_dispatch')
   );
@@ -390,6 +590,17 @@ CREATE POLICY orders_insert_policy ON public.orders
 CREATE POLICY orders_update_policy ON public.orders
   FOR UPDATE
   USING (
+    public.is_direction()
+    OR public.has_admin_permission('can_dispatch')
+    OR public.has_admin_permission('can_manage_warehouse')
+    OR (closer_id = auth.uid() AND confirmation_mode = 'closer')
+    OR (merchant_id = auth.uid() AND confirmation_mode = 'merchant')
+    OR EXISTS (
+      SELECT 1 FROM public.deliveries d
+      WHERE d.order_id = orders.id AND d.courier_id = auth.uid()
+    )
+  )
+  WITH CHECK (
     public.is_direction()
     OR public.has_admin_permission('can_dispatch')
     OR public.has_admin_permission('can_manage_warehouse')
@@ -423,7 +634,11 @@ CREATE POLICY order_items_insert_policy ON public.order_items
     EXISTS (
       SELECT 1 FROM public.orders o
       WHERE o.id = order_items.order_id
-        AND (o.merchant_id = auth.uid() OR public.is_direction() OR public.has_admin_permission('can_dispatch'))
+        AND (
+          (o.merchant_id = auth.uid() AND o.status = 'new' AND public.has_active_merchant_subscription(o.merchant_id))
+          OR public.is_direction()
+          OR public.has_admin_permission('can_dispatch')
+        )
     )
   );
 
@@ -441,11 +656,27 @@ CREATE POLICY deliveries_select_policy ON public.deliveries
 
 CREATE POLICY deliveries_insert_policy ON public.deliveries
   FOR INSERT
-  WITH CHECK (public.is_direction() OR public.has_admin_permission('can_dispatch'));
+  WITH CHECK (
+    assigned_by = auth.uid()
+    AND fee_status = 'awaiting_proposal'
+    AND approved_fee_xaf IS NULL
+    AND fee_decided_by IS NULL
+    AND fee_decided_at IS NULL
+    AND pickup_at IS NULL
+    AND delivered_at IS NULL
+    AND (public.is_direction() OR public.has_admin_permission('can_dispatch'))
+  );
 
 CREATE POLICY deliveries_update_policy ON public.deliveries
   FOR UPDATE
   USING (
+    courier_id = auth.uid()
+    OR public.is_direction()
+    OR public.has_admin_permission('can_dispatch')
+    OR public.has_admin_permission('can_approve_courier_fees')
+    OR public.has_admin_permission('can_manage_warehouse')
+  )
+  WITH CHECK (
     courier_id = auth.uid()
     OR public.is_direction()
     OR public.has_admin_permission('can_dispatch')
@@ -501,7 +732,55 @@ CREATE POLICY delivery_events_select_policy ON public.delivery_events
 
 CREATE POLICY delivery_events_insert_policy ON public.delivery_events
   FOR INSERT
-  WITH CHECK (public.is_approved_user() AND actor_id = auth.uid());
+  WITH CHECK (
+    public.is_approved_user()
+    AND actor_id = auth.uid()
+    AND EXISTS (
+      SELECT 1
+      FROM public.orders o
+      WHERE o.id = delivery_events.order_id
+        AND (
+          public.is_direction()
+          OR (
+            public.has_admin_permission('can_dispatch')
+            AND delivery_events.status IN ('new', 'pending_confirmation', 'confirmed', 'ready_for_pickup', 'canceled')
+          )
+          OR (
+            public.has_admin_permission('can_manage_warehouse')
+            AND delivery_events.status IN ('preparing', 'ready_for_pickup', 'returned_to_warehouse', 'returned_to_merchant')
+          )
+          OR (
+            o.closer_id = auth.uid()
+            AND o.confirmation_mode = 'closer'
+            AND public.current_user_role() = 'closer'
+            AND delivery_events.status IN ('pending_confirmation', 'confirmed', 'canceled')
+          )
+          OR (
+            o.merchant_id = auth.uid()
+            AND public.current_user_role() IN ('merchant_standard', 'merchant_pro', 'merchant_pro_max')
+            AND (
+              delivery_events.status = 'new'
+              OR (o.confirmation_mode = 'merchant' AND delivery_events.status IN ('pending_confirmation', 'confirmed'))
+              OR (delivery_events.status = 'canceled' AND o.status IN ('new', 'pending_confirmation'))
+            )
+          )
+          OR (
+            public.current_user_role() = 'courier'
+            AND delivery_events.status IN ('picked_up', 'in_transit', 'delivered', 'delivery_failed', 'returned_to_warehouse')
+            AND EXISTS (
+              SELECT 1
+              FROM public.deliveries d
+              WHERE d.order_id = o.id
+                AND d.courier_id = auth.uid()
+                AND (
+                  delivery_events.status NOT IN ('picked_up', 'in_transit', 'delivered')
+                  OR (d.fee_status = 'approved' AND d.approved_fee_xaf IS NOT NULL)
+                )
+            )
+          )
+        )
+    )
+  );
 
 -- Preuves photographiques : EXCLUSIVEMENT livreur auteur, Direction ou Admin habilité
 -- Interdit à tout commerçant (Standard, PRO, PRO MAX)
@@ -598,7 +877,10 @@ CREATE POLICY cash_reconciliations_select_policy ON public.cash_reconciliations
 
 CREATE POLICY cash_reconciliations_insert_policy ON public.cash_reconciliations
   FOR INSERT
-  WITH CHECK (public.is_direction() OR public.has_admin_permission('can_reconcile_cash'));
+  WITH CHECK (
+    verified_by = auth.uid()
+    AND (public.is_direction() OR public.has_admin_permission('can_reconcile_cash'))
+  );
 
 CREATE POLICY disputes_select_policy ON public.disputes
   FOR SELECT
@@ -611,15 +893,25 @@ CREATE POLICY disputes_select_policy ON public.disputes
 CREATE POLICY disputes_insert_policy ON public.disputes
   FOR INSERT
   WITH CHECK (
-    public.is_direction()
-    OR public.has_admin_permission('can_reconcile_cash')
-    OR public.has_admin_permission('can_manage_warehouse')
+    opened_by = auth.uid()
+    AND status = 'open'
+    AND resolved_by IS NULL
+    AND resolved_at IS NULL
+    AND resolution_transaction_id IS NULL
+    AND (
+      public.is_direction()
+      OR public.has_admin_permission('can_reconcile_cash')
+      OR public.has_admin_permission('can_manage_warehouse')
+    )
   );
 
 CREATE POLICY disputes_update_policy ON public.disputes
   FOR UPDATE
   USING (public.is_direction())
-  WITH CHECK (public.is_direction());
+  WITH CHECK (
+    public.is_direction()
+    AND (status <> 'resolved' OR resolved_by = auth.uid())
+  );
 
 CREATE POLICY payouts_select_policy ON public.payouts
   FOR SELECT
@@ -632,14 +924,31 @@ CREATE POLICY payouts_select_policy ON public.payouts
 CREATE POLICY payouts_insert_policy ON public.payouts
   FOR INSERT
   WITH CHECK (
-    (beneficiary_id = auth.uid() AND public.is_approved_user() AND status = 'requested')
+    (
+      beneficiary_id = auth.uid()
+      AND public.is_approved_user()
+      AND status = 'requested'
+      AND ledger_transaction_id IS NULL
+      AND approved_by IS NULL
+      AND approved_at IS NULL
+      AND paid_by IS NULL
+      AND paid_at IS NULL
+      AND EXISTS (
+        SELECT 1 FROM public.ledger_accounts la
+        WHERE la.id = payouts.ledger_account_id
+          AND la.owner_id = auth.uid()
+      )
+    )
     OR public.is_direction()
   );
 
 CREATE POLICY payouts_update_policy ON public.payouts
   FOR UPDATE
   USING (public.is_direction())
-  WITH CHECK (public.is_direction());
+  WITH CHECK (
+    public.is_direction()
+    AND (status <> 'paid' OR paid_by = auth.uid())
+  );
 
 -- ----------------------------------------------------------------------------
 -- 7. BUCKETS PRIVÉS SUPABASE STORAGE & POLITIQUES D'ACCÈS
@@ -669,12 +978,13 @@ VALUES
   )
 ON CONFLICT (id) DO NOTHING;
 
--- Bucket privé kyc-documents : dossier utilisateur -> proprio + Direction + Admin KYC
+-- Bucket privé kyc-documents : dossier utilisateur -> proprio (en attente ou refusé) + Direction + Admin KYC
 CREATE POLICY storage_kyc_insert_own ON storage.objects
   FOR INSERT TO authenticated
   WITH CHECK (
     bucket_id = 'kyc-documents'
     AND (storage.foldername(name))[1] = auth.uid()::text
+    AND public.current_user_account_status() IN ('pending_review', 'rejected')
   );
 
 CREATE POLICY storage_kyc_select_authorized ON storage.objects

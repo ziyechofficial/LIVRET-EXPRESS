@@ -3,10 +3,14 @@
 @tailwind utilities;
 
 :root {
-  --brand-forest: #064e2b;
-  --brand-emerald: #16a34a;
-  --brand-orange: #f97316;
-  --brand-surface: #f4f7f5;
+  --brand-forest: #071124;
+  --brand-emerald: #1d63dc;
+  --brand-orange: #f5b700;
+  --brand-surface: #f3f5f8;
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {

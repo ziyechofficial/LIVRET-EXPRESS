@@ -66,6 +66,10 @@ CREATE TABLE public.partner_applications (
   )
 );
 
+CREATE UNIQUE INDEX uq_partner_applications_one_pending_per_user
+  ON public.partner_applications(user_id)
+  WHERE status = 'pending_review';
+
 CREATE INDEX idx_partner_applications_user_status
   ON public.partner_applications(user_id, status);
 CREATE INDEX idx_partner_applications_status_created
@@ -75,6 +79,60 @@ CREATE TRIGGER trg_partner_applications_updated_at
   BEFORE UPDATE ON public.partner_applications
   FOR EACH ROW
   EXECUTE FUNCTION public.set_updated_at();
+
+-- Empêche toute incohérence de rôle à la soumission et verrouille l'examen KYC
+CREATE OR REPLACE FUNCTION public.validate_partner_application_lifecycle()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_profile_role public.user_role;
+  v_is_internal boolean;
+BEGIN
+  SELECT role, is_internal_account
+  INTO v_profile_role, v_is_internal
+  FROM public.profiles
+  WHERE id = NEW.user_id;
+
+  IF v_is_internal OR v_profile_role IN ('direction', 'admin') THEN
+    RAISE EXCEPTION 'Un compte interne ne peut pas déposer de candidature partenaire.';
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF v_profile_role IN ('merchant_standard', 'merchant_pro', 'merchant_pro_max') THEN
+      IF NEW.requested_role NOT IN ('merchant_standard', 'merchant_pro', 'merchant_pro_max') THEN
+        RAISE EXCEPTION 'Le rôle demandé ne correspond pas au profil commerçant.';
+      END IF;
+    ELSIF NEW.requested_role IS DISTINCT FROM v_profile_role THEN
+      RAISE EXCEPTION 'Le rôle demandé ne correspond pas au profil du candidat.';
+    END IF;
+  ELSIF TG_OP = 'UPDATE' THEN
+    IF NEW.user_id IS DISTINCT FROM OLD.user_id
+       OR NEW.requested_role IS DISTINCT FROM OLD.requested_role
+       OR NEW.submission_number IS DISTINCT FROM OLD.submission_number THEN
+      RAISE EXCEPTION 'Les champs d''identité de la candidature ne sont pas modifiables lors de l''examen.';
+    END IF;
+
+    IF auth.uid() IS NOT NULL AND NEW.user_id = auth.uid() THEN
+      RAISE EXCEPTION 'Un candidat ne peut pas examiner ou approuver sa propre candidature.';
+    END IF;
+
+    IF NEW.status IN ('approved', 'rejected') AND auth.uid() IS NOT NULL
+       AND NEW.reviewed_by IS DISTINCT FROM auth.uid() THEN
+      RAISE EXCEPTION 'Le champ reviewed_by doit correspondre à l''examinateur authentifié.';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_validate_partner_application_lifecycle
+  BEFORE INSERT OR UPDATE ON public.partner_applications
+  FOR EACH ROW
+  EXECUTE FUNCTION public.validate_partner_application_lifecycle();
 
 -- Pièces d'identité recto/verso et selfie stockées dans le bucket privé kyc-documents
 CREATE TABLE public.kyc_documents (
@@ -123,6 +181,32 @@ CREATE TABLE public.legal_acceptances (
 );
 
 CREATE INDEX idx_legal_acceptances_user ON public.legal_acceptances(user_id, accepted_at DESC);
+
+CREATE OR REPLACE FUNCTION public.validate_legal_acceptance_snapshot()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_doc public.legal_documents%ROWTYPE;
+BEGIN
+  SELECT * INTO v_doc FROM public.legal_documents WHERE id = NEW.legal_document_id;
+  IF NOT FOUND OR v_doc.is_current = false THEN
+    RAISE EXCEPTION 'Seule la version actuellement en vigueur d''un document légal peut être acceptée.';
+  END IF;
+
+  NEW.doc_type := v_doc.doc_type;
+  NEW.version_snapshot := v_doc.version;
+  NEW.accepted_at := now();
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_legal_acceptances_snapshot
+  BEFORE INSERT ON public.legal_acceptances
+  FOR EACH ROW
+  EXECUTE FUNCTION public.validate_legal_acceptance_snapshot();
 
 CREATE TRIGGER trg_legal_acceptances_immutable
   BEFORE UPDATE OR DELETE ON public.legal_acceptances

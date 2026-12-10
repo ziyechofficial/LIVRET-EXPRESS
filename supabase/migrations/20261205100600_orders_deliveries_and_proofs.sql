@@ -215,6 +215,124 @@ CREATE TRIGGER trg_orders_require_approved_fee_for_pickup
   FOR EACH ROW
   EXECUTE FUNCTION public.enforce_approved_fee_before_pickup_on_order();
 
+-- Contrôle strict des champs et transitions de statut autorisés selon le rôle sur orders (SECURITY INVOKER)
+CREATE OR REPLACE FUNCTION public.validate_order_update_by_role()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+DECLARE
+  v_actor_id uuid;
+  v_role public.user_role;
+  v_status public.account_status;
+  v_can_dispatch boolean;
+  v_can_warehouse boolean;
+BEGIN
+  IF auth.uid() IS NULL AND current_user NOT IN ('authenticated', 'anon') THEN
+    RETURN NEW;
+  END IF;
+
+  v_actor_id := auth.uid();
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentification requise pour modifier une commande.';
+  END IF;
+
+  v_role := public.current_user_role();
+  v_status := public.current_user_account_status();
+  v_can_dispatch := public.has_admin_permission('can_dispatch');
+  v_can_warehouse := public.has_admin_permission('can_manage_warehouse');
+
+  IF v_status IS DISTINCT FROM 'approved' THEN
+    RAISE EXCEPTION 'Compte non approuvé.';
+  END IF;
+
+  IF v_role = 'direction' THEN
+    RETURN NEW;
+  END IF;
+
+  -- Aucun acteur autre que Direction ne peut réattribuer la commande à un autre commerçant/boutique
+  IF NEW.merchant_id IS DISTINCT FROM OLD.merchant_id
+     OR NEW.store_id IS DISTINCT FROM OLD.store_id
+     OR NEW.tracking_code IS DISTINCT FROM OLD.tracking_code
+     OR NEW.accounting_rule_id IS DISTINCT FROM OLD.accounting_rule_id THEN
+    RAISE EXCEPTION 'Modification des références immuables de la commande interdite.';
+  END IF;
+
+  IF v_role = 'admin' THEN
+    IF NOT (v_can_dispatch OR v_can_warehouse) THEN
+      RAISE EXCEPTION 'Permissions Administrateur insuffisantes sur cette commande.';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF v_role = 'closer' THEN
+    IF OLD.confirmation_mode <> 'closer' OR OLD.closer_id IS DISTINCT FROM v_actor_id THEN
+      RAISE EXCEPTION 'Ce Closer n''est pas affecté à cette commande.';
+    END IF;
+    IF NEW.cod_amount_xaf IS DISTINCT FROM OLD.cod_amount_xaf
+       OR NEW.closer_id IS DISTINCT FROM OLD.closer_id
+       OR NEW.warehouse_id IS DISTINCT FROM OLD.warehouse_id THEN
+      RAISE EXCEPTION 'Un Closer ne peut pas modifier le montant COD ni les affectations.';
+    END IF;
+    IF NEW.status NOT IN ('pending_confirmation', 'confirmed', 'canceled') THEN
+      RAISE EXCEPTION 'Statut de commande non autorisé pour un Closer.';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF v_role IN ('merchant_standard', 'merchant_pro', 'merchant_pro_max') THEN
+    IF OLD.merchant_id IS DISTINCT FROM v_actor_id THEN
+      RAISE EXCEPTION 'Accès refusé sur cette commande.';
+    END IF;
+    IF NEW.closer_id IS DISTINCT FROM OLD.closer_id
+       OR NEW.warehouse_id IS DISTINCT FROM OLD.warehouse_id
+       OR NEW.prepared_by IS DISTINCT FROM OLD.prepared_by THEN
+      RAISE EXCEPTION 'Un commerçant ne peut pas modifier les affectations internes.';
+    END IF;
+    IF OLD.status NOT IN ('new', 'pending_confirmation')
+       AND NEW.cod_amount_xaf IS DISTINCT FROM OLD.cod_amount_xaf THEN
+      RAISE EXCEPTION 'Le montant COD ne peut plus être modifié après confirmation.';
+    END IF;
+    IF NEW.status IS DISTINCT FROM OLD.status THEN
+      IF NOT (
+        (OLD.confirmation_mode = 'merchant' AND OLD.status IN ('new', 'pending_confirmation') AND NEW.status IN ('pending_confirmation', 'confirmed', 'canceled'))
+        OR (OLD.status IN ('new', 'pending_confirmation') AND NEW.status = 'canceled')
+      ) THEN
+        RAISE EXCEPTION 'Transition de statut non autorisée pour un commerçant.';
+      END IF;
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF v_role = 'courier' THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM public.deliveries d
+      WHERE d.order_id = OLD.id AND d.courier_id = v_actor_id
+    ) THEN
+      RAISE EXCEPTION 'Livreur non assigné à cette commande.';
+    END IF;
+    IF NEW.cod_amount_xaf IS DISTINCT FROM OLD.cod_amount_xaf
+       OR NEW.closer_id IS DISTINCT FROM OLD.closer_id
+       OR NEW.warehouse_id IS DISTINCT FROM OLD.warehouse_id THEN
+      RAISE EXCEPTION 'Un livreur ne peut pas modifier les données commerciales de la commande.';
+    END IF;
+    IF NEW.status IS DISTINCT FROM OLD.status
+       AND NEW.status NOT IN ('picked_up', 'in_transit', 'delivered', 'delivery_failed', 'returned_to_warehouse') THEN
+      RAISE EXCEPTION 'Statut de commande non autorisé pour un livreur.';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'Rôle non autorisé à modifier une commande.';
+END;
+$$;
+
+CREATE TRIGGER trg_orders_validate_update_by_role
+  BEFORE UPDATE ON public.orders
+  FOR EACH ROW
+  EXECUTE FUNCTION public.validate_order_update_by_role();
+
 CREATE OR REPLACE FUNCTION public.enforce_approved_fee_on_delivery_timestamps()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -270,6 +388,109 @@ CREATE TRIGGER trg_delivery_events_immutable
   FOR EACH ROW
   EXECUTE FUNCTION public.prevent_row_mutation();
 
+-- Contrôle l'identité, l'affectation et les statuts autorisés à l'ajout d'un événement de livraison (SECURITY INVOKER)
+CREATE OR REPLACE FUNCTION public.validate_delivery_event_insert()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+DECLARE
+  v_order public.orders%ROWTYPE;
+  v_actor_role public.user_role;
+  v_actor_status public.account_status;
+  v_can_dispatch boolean;
+  v_can_warehouse boolean;
+  v_delivery public.deliveries%ROWTYPE;
+  v_has_delivery boolean := false;
+BEGIN
+  IF auth.uid() IS NULL AND current_user NOT IN ('authenticated', 'anon') THEN
+    SELECT * INTO v_order FROM public.orders WHERE id = NEW.order_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Commande introuvable pour cet événement.';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  IF NEW.actor_id IS DISTINCT FROM auth.uid() OR NEW.actor_id IS NULL THEN
+    RAISE EXCEPTION 'L''auteur de l''événement doit correspondre à l''utilisateur authentifié.';
+  END IF;
+
+  SELECT * INTO v_order FROM public.orders WHERE id = NEW.order_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Commande introuvable pour cet événement.';
+  END IF;
+
+  v_actor_role := public.current_user_role();
+  v_actor_status := public.current_user_account_status();
+  v_can_dispatch := public.has_admin_permission('can_dispatch');
+  v_can_warehouse := public.has_admin_permission('can_manage_warehouse');
+
+  IF v_actor_status IS DISTINCT FROM 'approved' THEN
+    RAISE EXCEPTION 'Compte non approuvé.';
+  END IF;
+
+  SELECT * INTO v_delivery FROM public.deliveries WHERE order_id = NEW.order_id;
+  v_has_delivery := FOUND;
+
+  IF NEW.status IN ('picked_up', 'in_transit', 'delivered') THEN
+    IF NOT v_has_delivery OR v_delivery.fee_status IS DISTINCT FROM 'approved' OR v_delivery.approved_fee_xaf IS NULL THEN
+      RAISE EXCEPTION 'Impossible d''enregistrer ce statut tant que le tarif du livreur n''est pas approuvé.';
+    END IF;
+  END IF;
+
+  IF v_actor_role = 'direction' THEN
+    RETURN NEW;
+  END IF;
+
+  IF v_actor_role = 'admin' THEN
+    IF v_can_dispatch AND NEW.status IN ('new', 'pending_confirmation', 'confirmed', 'ready_for_pickup', 'canceled') THEN
+      RETURN NEW;
+    END IF;
+    IF v_can_warehouse AND NEW.status IN ('preparing', 'ready_for_pickup', 'returned_to_warehouse', 'returned_to_merchant') THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Cet administrateur n''est pas habilité à enregistrer le statut %.', NEW.status;
+  END IF;
+
+  IF v_actor_role = 'closer' THEN
+    IF v_order.confirmation_mode = 'closer'
+       AND v_order.closer_id = NEW.actor_id
+       AND NEW.status IN ('pending_confirmation', 'confirmed', 'canceled') THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Ce Closer ne peut pas enregistrer ce statut sur cette commande.';
+  END IF;
+
+  IF v_actor_role IN ('merchant_standard', 'merchant_pro', 'merchant_pro_max') THEN
+    IF v_order.merchant_id = NEW.actor_id AND (
+      NEW.status = 'new'
+      OR (v_order.confirmation_mode = 'merchant' AND NEW.status IN ('pending_confirmation', 'confirmed'))
+      OR (NEW.status = 'canceled' AND v_order.status IN ('new', 'pending_confirmation'))
+    ) THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Ce commerçant ne peut pas enregistrer ce statut sur cette commande.';
+  END IF;
+
+  IF v_actor_role = 'courier' THEN
+    IF v_has_delivery
+       AND v_delivery.courier_id = NEW.actor_id
+       AND NEW.status IN ('picked_up', 'in_transit', 'delivered', 'delivery_failed', 'returned_to_warehouse') THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Ce livreur ne peut pas enregistrer ce statut sur cette commande.';
+  END IF;
+
+  RAISE EXCEPTION 'Rôle non autorisé à enregistrer un événement de livraison.';
+END;
+$$;
+
+CREATE TRIGGER trg_delivery_events_validate_insert
+  BEFORE INSERT ON public.delivery_events
+  FOR EACH ROW
+  EXECUTE FUNCTION public.validate_delivery_event_insert();
+
 -- Preuves photographiques privées des livreurs (jamais visibles par les commerçants)
 CREATE TABLE public.delivery_proofs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -307,6 +528,10 @@ BEGIN
 
   IF v_delivery_order IS DISTINCT FROM NEW.order_id THEN
     RAISE EXCEPTION 'La preuve ne correspond pas à la commande de cette livraison.';
+  END IF;
+
+  IF NEW.storage_path NOT LIKE (NEW.uploaded_by::text || '/%') THEN
+    RAISE EXCEPTION 'Le chemin de stockage de la preuve doit être isolé dans le dossier du livreur.';
   END IF;
 
   RETURN NEW;

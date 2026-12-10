@@ -134,6 +134,9 @@ CREATE TABLE public.ledger_accounts (
 );
 
 CREATE INDEX idx_ledger_accounts_owner ON public.ledger_accounts(owner_id) WHERE owner_id IS NOT NULL;
+CREATE UNIQUE INDEX uq_ledger_accounts_system_type
+  ON public.ledger_accounts(account_type)
+  WHERE owner_id IS NULL AND warehouse_id IS NULL;
 
 -- En-têtes des transactions comptables (strictement immuables)
 CREATE TABLE public.ledger_transactions (
@@ -248,11 +251,10 @@ FROM public.ledger_accounts la
 LEFT JOIN public.ledger_lines ll ON ll.account_id = la.id
 GROUP BY la.id, la.account_code, la.account_type, la.owner_id, la.warehouse_id, la.currency;
 
--- Fonction atomique de contre-écriture (extourne) réservée à la Direction
+-- Fonction atomique de contre-écriture (extourne) réservée strictement à la Direction authentifiée
 CREATE OR REPLACE FUNCTION public.reverse_ledger_transaction(
   p_transaction_id uuid,
-  p_reason text,
-  p_actor_id uuid
+  p_reason text
 )
 RETURNS uuid
 LANGUAGE plpgsql
@@ -260,16 +262,24 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 DECLARE
+  v_actor_id uuid;
   v_actor_role public.user_role;
+  v_actor_status public.account_status;
   v_orig public.ledger_transactions%ROWTYPE;
   v_new_tx_id uuid;
 BEGIN
-  SELECT role INTO v_actor_role
-  FROM public.profiles
-  WHERE id = p_actor_id AND account_status = 'approved';
+  v_actor_id := auth.uid();
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentification requise pour exécuter une contre-écriture comptable.';
+  END IF;
 
-  IF v_actor_role IS DISTINCT FROM 'direction' THEN
-    RAISE EXCEPTION 'Seule la Direction peut exécuter une contre-écriture comptable.';
+  SELECT role, account_status
+  INTO v_actor_role, v_actor_status
+  FROM public.profiles
+  WHERE id = v_actor_id;
+
+  IF v_actor_role IS DISTINCT FROM 'direction' OR v_actor_status IS DISTINCT FROM 'approved' THEN
+    RAISE EXCEPTION 'Seule la Direction approuvée peut exécuter une contre-écriture comptable.';
   END IF;
 
   IF p_reason IS NULL OR char_length(trim(p_reason)) < 5 THEN
@@ -303,7 +313,7 @@ BEGIN
     v_orig.accounting_rule_id,
     p_transaction_id,
     'Contre-écriture : ' || trim(p_reason),
-    p_actor_id
+    v_actor_id
   )
   RETURNING id INTO v_new_tx_id;
 
@@ -316,6 +326,9 @@ BEGIN
   RETURN v_new_tx_id;
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.reverse_ledger_transaction(uuid, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.reverse_ledger_transaction(uuid, text) TO authenticated;
 
 -- Réconciliations des espèces collectées par les livreurs
 CREATE TABLE public.cash_reconciliations (

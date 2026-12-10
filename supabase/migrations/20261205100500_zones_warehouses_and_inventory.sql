@@ -85,6 +85,28 @@ CREATE TRIGGER trg_products_updated_at
   FOR EACH ROW
   EXECUTE FUNCTION public.set_updated_at();
 
+CREATE OR REPLACE FUNCTION public.validate_product_store_owner()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_store_owner uuid;
+BEGIN
+  SELECT merchant_id INTO v_store_owner FROM public.stores WHERE id = NEW.store_id;
+  IF v_store_owner IS DISTINCT FROM NEW.merchant_id THEN
+    RAISE EXCEPTION 'Le produit doit appartenir au même commerçant que la boutique associée.';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER trg_products_store_owner
+  BEFORE INSERT OR UPDATE OF store_id, merchant_id ON public.products
+  FOR EACH ROW
+  EXECUTE FUNCTION public.validate_product_store_owner();
+
 -- Types d'emballages par entrepôt (tarif unitaire configurable ou nul si inclus/non défini)
 CREATE TABLE public.packaging_types (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -167,6 +189,15 @@ BEGIN
 
   IF NOT (v_role = 'direction' OR (v_role = 'admin' AND v_can_warehouse)) THEN
     RAISE EXCEPTION 'Seul un Administrateur habilité (can_manage_warehouse) ou la Direction peut enregistrer un mouvement ou incident d''entrepôt.';
+  END IF;
+
+  IF TG_TABLE_NAME = 'inventory_movements' THEN
+    IF NOT EXISTS (
+      SELECT 1 FROM public.inventory_items ii
+      WHERE ii.id = NEW.inventory_item_id AND ii.warehouse_id = NEW.warehouse_id
+    ) THEN
+      RAISE EXCEPTION 'L''entrepôt du mouvement ne correspond pas à celui de l''article en stock.';
+    END IF;
   END IF;
 
   RETURN NEW;

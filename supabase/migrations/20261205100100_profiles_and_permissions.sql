@@ -60,9 +60,9 @@ CREATE TABLE public.profiles (
   approved_at timestamptz,
   created_at timestamptz NOT NULL DEFAULT now(),
   updated_at timestamptz NOT NULL DEFAULT now(),
-  -- Les rôles Direction et Administrateur sont obligatoirement des comptes internes
+  -- Les rôles Direction et Administrateur sont obligatoirement et exclusivement internes
   CONSTRAINT profiles_internal_roles_check CHECK (
-    (role NOT IN ('direction', 'admin')) OR is_internal_account = true
+    (role IN ('direction', 'admin')) = is_internal_account
   ),
   CONSTRAINT profiles_approval_trace_check CHECK (
     account_status <> 'approved' OR approved_at IS NOT NULL
@@ -138,6 +138,67 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
   SELECT role
+  FROM public.profiles
+  WHERE id = auth.uid();
+$$;
+
+CREATE OR REPLACE FUNCTION public.current_user_account_status()
+RETURNS public.account_status
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT account_status
+  FROM public.profiles
+  WHERE id = auth.uid();
+$$;
+
+CREATE OR REPLACE FUNCTION public.current_user_is_internal()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT COALESCE(
+    (SELECT is_internal_account FROM public.profiles WHERE id = auth.uid()),
+    false
+  );
+$$;
+
+CREATE OR REPLACE FUNCTION public.current_user_created_by()
+RETURNS uuid
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT created_by
+  FROM public.profiles
+  WHERE id = auth.uid();
+$$;
+
+CREATE OR REPLACE FUNCTION public.current_user_approved_by()
+RETURNS uuid
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT approved_by
+  FROM public.profiles
+  WHERE id = auth.uid();
+$$;
+
+CREATE OR REPLACE FUNCTION public.current_user_approved_at()
+RETURNS timestamptz
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public
+AS $$
+  SELECT approved_at
   FROM public.profiles
   WHERE id = auth.uid();
 $$;
@@ -232,3 +293,141 @@ AS $$
       END
   );
 $$;
+
+-- Verrou colonne par colonne sur UPDATE de profiles (SECURITY INVOKER) :
+-- En mode SECURITY INVOKER, current_user reflète réellement l'appelant (authenticated/anon vs
+-- déclencheur interne SECURITY DEFINER ou rôle serveur).
+-- Empêche toute auto-élévation de rôle, auto-approbation ou altération de champs Direction/KYC.
+CREATE OR REPLACE FUNCTION public.protect_profile_sensitive_columns()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+DECLARE
+  v_actor_id uuid;
+  v_actor_role public.user_role;
+  v_actor_status public.account_status;
+  v_can_review_kyc boolean;
+BEGIN
+  -- Autorise uniquement la synchronisation interne du forfait commerçant déclenchée
+  -- depuis sync_merchant_role_from_subscription() (SECURITY DEFINER), sans toucher aux autres champs.
+  IF pg_trigger_depth() >= 2
+     AND current_setting('livret_express.syncing_merchant_role', true) = 'on'
+     AND current_user NOT IN ('authenticated', 'anon') THEN
+    IF NEW.role IN ('merchant_standard', 'merchant_pro', 'merchant_pro_max')
+       AND OLD.role IN ('merchant_standard', 'merchant_pro', 'merchant_pro_max')
+       AND NEW.account_status IS NOT DISTINCT FROM OLD.account_status
+       AND NEW.is_internal_account IS NOT DISTINCT FROM OLD.is_internal_account
+       AND NEW.created_by IS NOT DISTINCT FROM OLD.created_by
+       AND NEW.approved_by IS NOT DISTINCT FROM OLD.approved_by
+       AND NEW.approved_at IS NOT DISTINCT FROM OLD.approved_at THEN
+      RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'Synchronisation de forfait non conforme sur le profil.';
+  END IF;
+
+  -- Autorise uniquement l'ajustement du profil public provisoire avant le dépôt
+  -- de la première candidature KYC (appelé via ensure_provisional_partner_profile / submit_kyc_application).
+  IF current_user NOT IN ('authenticated', 'anon')
+     AND current_setting('livret_express.updating_provisional_role', true) = 'on'
+     AND OLD.account_status = 'pending_review'
+     AND NEW.account_status = 'pending_review'
+     AND OLD.is_internal_account = false
+     AND NEW.is_internal_account = false
+     AND OLD.role IN ('merchant_standard', 'closer', 'courier')
+     AND NEW.role IN ('merchant_standard', 'closer', 'courier')
+     AND NEW.approved_by IS NULL
+     AND NEW.approved_at IS NULL
+     AND NEW.created_by IS NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM public.partner_applications WHERE user_id = OLD.id
+     ) THEN
+    RETURN NEW;
+  END IF;
+
+  -- Maintenance directe côté serveur / migration sans contexte utilisateur JWT
+  IF auth.uid() IS NULL AND current_user NOT IN ('authenticated', 'anon') THEN
+    RETURN NEW;
+  END IF;
+
+  v_actor_id := auth.uid();
+  IF v_actor_id IS NULL THEN
+    RAISE EXCEPTION 'Authentification requise pour modifier un profil.';
+  END IF;
+
+  v_actor_role := public.current_user_role();
+  v_actor_status := public.current_user_account_status();
+  v_can_review_kyc := public.has_admin_permission('can_review_kyc');
+
+  IF v_actor_role = 'direction' AND v_actor_status = 'approved' THEN
+    RETURN NEW;
+  END IF;
+
+  -- Un utilisateur qui modifie son propre profil ne peut jamais changer ses champs sensibles
+  IF v_actor_id = OLD.id THEN
+    IF NEW.role IS DISTINCT FROM OLD.role
+       OR NEW.account_status IS DISTINCT FROM OLD.account_status
+       OR NEW.is_internal_account IS DISTINCT FROM OLD.is_internal_account
+       OR NEW.created_by IS DISTINCT FROM OLD.created_by
+       OR NEW.approved_by IS DISTINCT FROM OLD.approved_by
+       OR NEW.approved_at IS DISTINCT FROM OLD.approved_at THEN
+      RAISE EXCEPTION 'Modification des champs de rôle, d''approbation ou internes interdite.';
+    END IF;
+    RETURN NEW;
+  END IF;
+
+  -- Un Administrateur habilité KYC ne peut traiter que la décision sur un dossier partenaire tiers
+  IF v_actor_role = 'admin' AND v_actor_status = 'approved' AND v_can_review_kyc THEN
+    IF OLD.role IN ('direction', 'admin') OR OLD.is_internal_account THEN
+      RAISE EXCEPTION 'Un Administrateur ne peut pas modifier un compte Direction ou Administrateur.';
+    END IF;
+
+    IF NEW.role IS DISTINCT FROM OLD.role
+       OR NEW.is_internal_account IS DISTINCT FROM OLD.is_internal_account
+       OR NEW.created_by IS DISTINCT FROM OLD.created_by
+       OR NEW.full_name IS DISTINCT FROM OLD.full_name
+       OR NEW.phone IS DISTINCT FROM OLD.phone
+       OR NEW.email IS DISTINCT FROM OLD.email THEN
+      RAISE EXCEPTION 'Seule la décision de validation du compte partenaire est autorisée lors de l''examen KYC.';
+    END IF;
+
+    IF NEW.account_status = 'approved' AND NEW.approved_by IS DISTINCT FROM v_actor_id THEN
+      RAISE EXCEPTION 'Le champ approved_by doit correspondre à l''administrateur authentifié.';
+    END IF;
+
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION 'Action non autorisée sur ce profil.';
+END;
+$$;
+
+CREATE TRIGGER trg_profiles_protect_sensitive_columns
+  BEFORE UPDATE ON public.profiles
+  FOR EACH ROW
+  EXECUTE FUNCTION public.protect_profile_sensitive_columns();
+
+REVOKE ALL ON FUNCTION public.current_user_role() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.current_user_account_status() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.current_user_is_internal() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.current_user_created_by() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.current_user_approved_by() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.current_user_approved_at() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_approved_user() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_direction() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_approved_admin() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_approved_merchant() FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.has_admin_permission(text) FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION public.current_user_role() TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION public.current_user_account_status() TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION public.current_user_is_internal() TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION public.current_user_created_by() TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION public.current_user_approved_by() TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION public.current_user_approved_at() TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION public.is_approved_user() TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION public.is_direction() TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION public.is_approved_admin() TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION public.is_approved_merchant() TO authenticated, anon;
+GRANT EXECUTE ON FUNCTION public.has_admin_permission(text) TO authenticated, anon;

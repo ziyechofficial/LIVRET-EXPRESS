@@ -52,6 +52,10 @@ DECLARE
   v_account_status public.account_status;
   v_active_count integer;
 BEGIN
+  IF TG_OP = 'UPDATE' AND OLD.merchant_id IS DISTINCT FROM NEW.merchant_id THEN
+    RAISE EXCEPTION 'Le propriétaire d''une boutique ne peut pas être transféré.';
+  END IF;
+
   IF NEW.is_active = false THEN
     RETURN NEW;
   END IF;
