@@ -134,27 +134,27 @@ export function HomeLandingView({ plans }: HomeLandingViewProps) {
     >
       <LandingNavbar activeHref="/" />
 
-      {/* 1. HERO BLEU MARINE + JAUNE OR + PHOTO COURIER & CAMION */}
+      {/* 1. HERO BLEU MARINE + JAUNE OR + PHOTO COURIER & CAMION EN ARRIÈRE-PLAN UNIFIÉ (MOBILE ET DESKTOP) */}
       <section className="relative overflow-hidden bg-[#071124] text-white">
-        {/* Image plein cadre sur desktop : dégradé gauche uniquement pour laisser le livreur et le camion parfaitement visibles */}
-        <div className="pointer-events-none absolute inset-0 hidden lg:block">
+        {/* Image de fond unifiée derrière les textes sur téléphone, tablette et ordinateur */}
+        <div className="pointer-events-none absolute inset-0">
           <Image
             src="/images/hero-livret-express.jpg"
             alt="Livreur LIVRET EXPRESS tenant un colis devant le camion de transport à N'Djamena"
             fill
             priority
             sizes="100vw"
-            className="object-cover object-[76%_center]"
+            className="object-cover object-[74%_24%] sm:object-[76%_center]"
           />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#071124] via-[#071124]/88 via-[44%] to-transparent" />
-          <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#071124]/85 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#071124]/82 via-[#071124]/68 to-[#071124]/92 lg:bg-gradient-to-r lg:from-[#071124] lg:via-[#071124]/88 lg:via-[44%] lg:to-transparent" />
+          <div className="absolute inset-x-0 bottom-0 h-20 bg-gradient-to-t from-[#071124]/90 to-transparent" />
         </div>
 
-        <div className="relative mx-auto max-w-[1320px] px-4 pb-16 pt-7 sm:px-6 sm:pb-24 sm:pt-12 lg:px-8 lg:py-20">
+        <div className="relative mx-auto max-w-[1320px] px-4 pb-16 pt-8 sm:px-6 sm:pb-24 sm:pt-12 lg:px-8 lg:py-20">
           <div className="grid items-center gap-7 lg:grid-cols-12">
-            {/* Colonne texte gauche */}
+            {/* Colonne texte gauche superposée proprement sur l'image de fond */}
             <div className="space-y-5 lg:col-span-6">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[#F5B700]/35 bg-[#0E203F]/90 px-3.5 py-1.5 text-xs font-semibold text-slate-100 shadow-sm">
+              <div className="inline-flex items-center gap-2 rounded-full border border-[#F5B700]/40 bg-[#071124]/75 px-3.5 py-1.5 text-xs font-semibold text-slate-100 shadow-sm backdrop-blur-sm">
                 <span>{t.hero.badge}</span>
                 <span
                   aria-label="Tchad"
@@ -166,16 +166,16 @@ export function HomeLandingView({ plans }: HomeLandingViewProps) {
                 </span>
               </div>
 
-              <h1 className="text-[2.35rem] font-black leading-[1.03] tracking-tight sm:text-[3.35rem] lg:text-[3.75rem]">
+              <h1 className="text-[2.35rem] font-black leading-[1.03] tracking-tight drop-shadow-sm sm:text-[3.35rem] lg:text-[3.75rem]">
                 <span className="text-white">LIVRET </span>
                 <span className="text-[#F5B700]">EXPRESS</span>
               </h1>
 
-              <p className="max-w-xl text-base leading-relaxed text-slate-200 sm:text-lg">
+              <p className="max-w-xl text-base leading-relaxed text-slate-100 drop-shadow-sm sm:text-lg">
                 {t.hero.subtitle}
               </p>
 
-              <ul className="space-y-2 pt-0.5 text-sm font-medium text-slate-100 sm:text-[15px]">
+              <ul className="space-y-2 pt-0.5 text-sm font-medium text-white drop-shadow-sm sm:text-[15px]">
                 {t.hero.highlights.map((bullet) => (
                   <li key={bullet} className="flex items-center gap-2.5">
                     <CheckCircle2 className="h-5 w-5 shrink-0 text-[#F5B700]" />
@@ -187,7 +187,7 @@ export function HomeLandingView({ plans }: HomeLandingViewProps) {
               <div className="flex flex-col gap-3 pt-2 sm:flex-row sm:items-center">
                 <Link
                   href="/inscription"
-                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[#F5B700] px-7 py-3 text-sm font-extrabold text-[#071124] shadow-[0_10px_28px_rgba(245,183,0,0.30)] transition hover:bg-[#e0a800] sm:text-base"
+                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[#F5B700] px-7 py-3 text-sm font-extrabold text-[#071124] shadow-[0_10px_28px_rgba(245,183,0,0.35)] transition hover:bg-[#e0a800] sm:text-base"
                 >
                   <span>{t.hero.createAccount}</span>
                   <ArrowRight className="h-4 w-4" />
@@ -195,27 +195,13 @@ export function HomeLandingView({ plans }: HomeLandingViewProps) {
 
                 <Link
                   href="/#comment-ca-marche"
-                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full border border-white/35 bg-[#0B1B36]/80 px-6 py-3 text-sm font-semibold text-white backdrop-blur transition hover:bg-white/15 sm:text-base"
+                  className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full border border-white/40 bg-[#071124]/70 px-6 py-3 text-sm font-semibold text-white backdrop-blur-sm transition hover:bg-white/15 sm:text-base"
                 >
                   <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-white/60">
                     <Play className="h-2.5 w-2.5 fill-current" />
                   </span>
                   <span>{t.hero.discoverPlatform}</span>
                 </Link>
-              </div>
-            </div>
-
-            {/* Visuel clair sur mobile / tablette (< lg) : montre nettement le livreur et le camion sans chevauchement */}
-            <div className="lg:col-span-6 lg:hidden">
-              <div className="relative h-56 w-full overflow-hidden rounded-2xl border border-white/15 shadow-2xl sm:h-72">
-                <Image
-                  src="/images/hero-livret-express.jpg"
-                  alt="Livreur LIVRET EXPRESS tenant un colis devant le camion de transport"
-                  fill
-                  priority
-                  sizes="100vw"
-                  className="object-cover object-[74%_center]"
-                />
               </div>
             </div>
           </div>

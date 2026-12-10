@@ -96,9 +96,9 @@ export function LandingNavbar({ activeHref = "/" }: LandingNavbarProps) {
 
   return (
     <header className="sticky top-0 z-40 border-b border-white/10 bg-[#071124]/95 text-white backdrop-blur">
-      <div className="mx-auto flex h-[68px] max-w-[1320px] items-center justify-between gap-2 px-3 sm:h-[72px] sm:gap-4 sm:px-6 lg:px-8">
+      <div className="mx-auto flex h-[60px] max-w-[1320px] items-center justify-between gap-1.5 overflow-x-clip px-2.5 sm:h-[72px] sm:gap-4 sm:px-6 lg:px-8">
         {/* Logo officiel LIVRET EXPRESS intact */}
-        <div className="flex shrink-0 items-center gap-4">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-4">
           <Link
             href="/"
             aria-label="LIVRET EXPRESS"
@@ -110,7 +110,7 @@ export function LandingNavbar({ activeHref = "/" }: LandingNavbarProps) {
               width={168}
               height={54}
               priority
-              className="h-7 w-auto object-contain sm:h-10"
+              className="h-5 w-auto object-contain sm:h-9"
             />
           </Link>
           <span
@@ -151,20 +151,20 @@ export function LandingNavbar({ activeHref = "/" }: LandingNavbarProps) {
           ))}
         </nav>
 
-        {/* Actions droite : Langue, Se connecter et S'inscrire visibles sur mobile ET ordinateur */}
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+        {/* Actions droite : Langue, Se connecter, S'inscrire et Menu visibles sans débordement sur mobile ET ordinateur */}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2.5">
           <LanguageSwitcher variant="dark" compact />
 
           <Link
             href="/connexion"
-            className="inline-flex min-h-[34px] items-center justify-center rounded-full border border-white/25 bg-white/5 px-2.5 py-1 text-[11px] font-semibold text-white transition hover:bg-white/15 sm:min-h-[40px] sm:px-4 sm:py-2 sm:text-[13.5px]"
+            className="inline-flex min-h-[32px] items-center justify-center whitespace-nowrap rounded-full border border-white/25 bg-white/5 px-2 py-1 text-[10.5px] font-semibold text-white transition hover:bg-white/15 sm:min-h-[40px] sm:px-4 sm:py-2 sm:text-[13.5px]"
           >
             {t.signIn}
           </Link>
 
           <Link
             href="/inscription"
-            className="inline-flex min-h-[34px] items-center justify-center gap-1 rounded-full bg-[#F5B700] px-2.5 py-1 text-[11px] font-bold text-[#071124] shadow-sm transition hover:bg-[#e0a800] sm:min-h-[40px] sm:gap-1.5 sm:px-5 sm:py-2 sm:text-[13.5px]"
+            className="inline-flex min-h-[32px] items-center justify-center gap-1 whitespace-nowrap rounded-full bg-[#F5B700] px-2.5 py-1 text-[10.5px] font-bold text-[#071124] shadow-sm transition hover:bg-[#e0a800] sm:min-h-[40px] sm:gap-1.5 sm:px-5 sm:py-2 sm:text-[13.5px]"
           >
             <UserPlus className="hidden h-4 w-4 sm:inline" />
             <span>{t.signUp}</span>
@@ -175,7 +175,7 @@ export function LandingNavbar({ activeHref = "/" }: LandingNavbarProps) {
             onClick={() => setMobileOpen((prev) => !prev)}
             aria-label={mobileOpen ? t.closeMenu : t.openMenu}
             aria-expanded={mobileOpen}
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/20 bg-white/5 text-white transition hover:bg-white/10 lg:hidden"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/20 bg-white/5 text-white transition hover:bg-white/10 sm:h-9 sm:w-9 lg:hidden"
           >
             {mobileOpen ? (
               <X className="h-5 w-5" />
