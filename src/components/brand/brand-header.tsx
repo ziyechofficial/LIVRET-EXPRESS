@@ -38,7 +38,10 @@ export function BrandHeader({ currentPath }: BrandHeaderProps) {
   ] as const;
 
   return (
-    <header className="border-b border-white/10 bg-[#071124] text-white">
+    <header
+      dir={lang === "ar" ? "rtl" : "ltr"}
+      className="border-b border-white/10 bg-[#071124] text-white"
+    >
       <div className="mx-auto flex h-[64px] max-w-6xl items-center justify-between gap-2 px-3 sm:h-[70px] sm:gap-4 sm:px-6">
         <Link
           href="/"

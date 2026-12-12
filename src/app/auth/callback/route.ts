@@ -1,20 +1,67 @@
 import { NextResponse } from "next/server";
-import { isSupabaseConfigured } from "@/lib/supabase/config";
+import {
+  getCanonicalAppOrigin,
+  isSupabaseConfigured,
+  sanitizeInternalRedirectPath,
+} from "@/lib/supabase/config";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import type { Database } from "@/types/database.types";
 
-/**
- * Route de retour après confirmation d'adresse e-mail Supabase Auth.
- * Échange le code de confirmation contre une session active, puis redirige
- * l'utilisateur vers la suite exacte de son inscription ou vers son statut KYC.
- */
+type ProfileCheck = Pick<
+  Database["public"]["Tables"]["profiles"]["Row"],
+  "role" | "can_close" | "can_deliver" | "account_status"
+>;
+
+type ExplicitOtpType = "signup" | "recovery" | "magiclink" | "email";
+
+function parseExplicitOtpType(raw: string | null): ExplicitOtpType | null {
+  if (
+    raw === "signup" ||
+    raw === "recovery" ||
+    raw === "magiclink" ||
+    raw === "email"
+  ) {
+    return raw;
+  }
+  return null;
+}
+
 export async function GET(request: Request) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get("code");
-  const nextParam = requestUrl.searchParams.get("next");
-  const origin = requestUrl.origin;
+  const tokenHash = requestUrl.searchParams.get("token_hash");
+  const otpType = parseExplicitOtpType(requestUrl.searchParams.get("type"));
+  const errorParam = requestUrl.searchParams.get("error");
+  const errorCodeParam = requestUrl.searchParams.get("error_code");
+  const errorDescParam = requestUrl.searchParams.get("error_description");
+  const safeNext = sanitizeInternalRedirectPath(
+    requestUrl.searchParams.get("next"),
+    otpType === "recovery" ? "/reinitialiser-mot-de-passe" : "/inscription"
+  );
+  const origin = getCanonicalAppOrigin(requestUrl.origin);
+
+  const isRecoveryDestination =
+    safeNext === "/reinitialiser-mot-de-passe" || otpType === "recovery";
 
   if (!isSupabaseConfigured()) {
-    return NextResponse.redirect(`${origin}/connexion`);
+    return NextResponse.redirect(`${origin}/connexion?erreur=configuration`);
+  }
+
+  if (errorParam || errorCodeParam) {
+    const expired =
+      errorCodeParam === "otp_expired" ||
+      /expired/i.test(errorDescParam ?? "");
+    const targetError = expired ? "lien_expire" : "lien_invalide";
+    if (isRecoveryDestination) {
+      return NextResponse.redirect(
+        `${origin}/reinitialiser-mot-de-passe?erreur=${targetError}`
+      );
+    }
+    return NextResponse.redirect(
+      `${origin}/connexion?erreur=${
+        expired ? "lien_expire" : "confirmation_invalide"
+      }`
+    );
   }
 
   const supabase = await createSupabaseServerClient();
@@ -22,8 +69,38 @@ export async function GET(request: Request) {
   if (code) {
     const { error } = await supabase.auth.exchangeCodeForSession(code);
     if (error) {
+      const expired = /expired|otp_expired/i.test(error.message);
+      if (isRecoveryDestination) {
+        return NextResponse.redirect(
+          `${origin}/reinitialiser-mot-de-passe?erreur=${
+            expired ? "lien_expire" : "lien_invalide"
+          }`
+        );
+      }
       return NextResponse.redirect(
-        `${origin}/connexion?erreur=confirmation_invalide`
+        `${origin}/connexion?erreur=${
+          expired ? "lien_expire" : "confirmation_invalide"
+        }`
+      );
+    }
+  } else if (tokenHash && otpType) {
+    const { error } = await supabase.auth.verifyOtp({
+      token_hash: tokenHash,
+      type: otpType,
+    });
+    if (error) {
+      const expired = /expired|otp_expired/i.test(error.message);
+      if (isRecoveryDestination) {
+        return NextResponse.redirect(
+          `${origin}/reinitialiser-mot-de-passe?erreur=${
+            expired ? "lien_expire" : "lien_invalide"
+          }`
+        );
+      }
+      return NextResponse.redirect(
+        `${origin}/connexion?erreur=${
+          expired ? "lien_expire" : "confirmation_invalide"
+        }`
       );
     }
   }
@@ -33,14 +110,19 @@ export async function GET(request: Request) {
   } = await supabase.auth.getUser();
 
   if (!user) {
-    return NextResponse.redirect(`${origin}/connexion`);
+    if (isRecoveryDestination) {
+      return NextResponse.redirect(
+        `${origin}/reinitialiser-mot-de-passe?erreur=lien_invalide`
+      );
+    }
+    return NextResponse.redirect(`${origin}/connexion?erreur=session_absente`);
   }
 
-  if (nextParam === "/reinitialiser-mot-de-passe") {
+  if (isRecoveryDestination) {
     return NextResponse.redirect(`${origin}/reinitialiser-mot-de-passe`);
   }
 
-  const [{ data: profile }, { data: existingApp }] = await Promise.all([
+  const [{ data: profileData }, { data: existingApp }] = await Promise.all([
     supabase
       .from("profiles")
       .select("role, can_close, can_deliver, account_status")
@@ -53,6 +135,8 @@ export async function GET(request: Request) {
       .limit(1)
       .maybeSingle(),
   ]);
+
+  const profile = profileData as ProfileCheck | null;
 
   if (profile?.role === "direction" && profile.account_status === "approved") {
     return NextResponse.redirect(`${origin}/direction`);
@@ -75,7 +159,9 @@ export async function GET(request: Request) {
     if (!profile) {
       const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
       const rawChoice =
-        meta.profile_choice === "closer" || meta.profile_choice === "courier"
+        meta.profile_choice === "closer" ||
+        meta.profile_choice === "courier" ||
+        meta.profile_choice === "courier_closer"
           ? meta.profile_choice
           : "merchant";
       const fullName =
@@ -92,8 +178,10 @@ export async function GET(request: Request) {
       }
     }
 
-    const safeNext =
-      nextParam === "/inscription" ? "/inscription" : "/inscription";
+    return NextResponse.redirect(`${origin}/inscription`);
+  }
+
+  if (safeNext !== "/inscription") {
     return NextResponse.redirect(`${origin}${safeNext}`);
   }
 

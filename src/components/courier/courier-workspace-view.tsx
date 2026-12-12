@@ -41,6 +41,11 @@ import { getDeliveryProofSignedUrlAction } from "@/actions/dispatch";
 import { DeliveryProofCapture } from "@/components/deliveries/delivery-proof-capture";
 import { uploadPrivateDeliveryProof } from "@/lib/deliveries/upload-proof";
 import { formatFcfa, formatNdjamenaDate } from "@/lib/formatters";
+import {
+  COURIER_TRANSLATIONS,
+  ORDER_STATUS_LABELS_BY_LANG,
+} from "@/lib/i18n/app-translations";
+import { useAppLanguage } from "@/lib/i18n/translations";
 import type {
   CollectionMethod,
   CourierFeeStatus,
@@ -168,6 +173,10 @@ export function CourierWorkspaceView({
   financialRules,
 }: CourierWorkspaceViewProps) {
   const router = useRouter();
+  const lang = useAppLanguage();
+  const t = COURIER_TRANSLATIONS[lang];
+  const orderStatusLabels = ORDER_STATUS_LABELS_BY_LANG[lang];
+  const isRtl = lang === "ar";
   const [isOnline, setIsOnline] = useState(true);
   const [hideEarnings, setHideEarnings] = useState(false);
   const [deliveryListTab, setDeliveryListTab] = useState<
@@ -202,7 +211,10 @@ export function CourierWorkspaceView({
     message: string;
   } | null>(null);
 
-  const orderMap = new Map(orders.map((o) => [o.id, o]));
+  const orderMap = useMemo(
+    () => new Map(orders.map((o) => [o.id, o])),
+    [orders]
+  );
   const zoneMap = new Map(zones.map((z) => [z.id, z]));
   const warehouseMap = new Map(warehouses.map((w) => [w.id, w]));
 
@@ -318,23 +330,17 @@ export function CourierWorkspaceView({
     });
   }, [deliveries, orderMap, scanQuery]);
 
-  const firstName = courierName.split(" ")[0] || "Livreur";
+  const firstName = courierName.split(" ")[0] || t.workspaceTitle;
 
   const missingSettingsMessages: string[] = [];
   if (!financialRules.has_accounting_rule) {
-    missingSettingsMessages.push(
-      "Aucune règle comptable active (accounting_rules) n'est encore configurée par la Direction."
-    );
+    missingSettingsMessages.push(t.ruleMissingGeneral);
   } else {
     if (financialRules.max_courier_cash_holding_xaf === null) {
-      missingSettingsMessages.push(
-        "Le plafond d'espèces détenues (max_courier_cash_holding_xaf) n'est pas configuré."
-      );
+      missingSettingsMessages.push(t.ruleMissingCashCap);
     }
     if (financialRules.failed_delivery_courier_pct === null) {
-      missingSettingsMessages.push(
-        "Le pourcentage d'indemnisation sur échec de livraison (failed_delivery_courier_pct) n'est pas configuré."
-      );
+      missingSettingsMessages.push(t.ruleMissingFailedPct);
     }
   }
 
@@ -493,13 +499,12 @@ export function CourierWorkspaceView({
       if (targetStatus === "delivery_failed" && !res.hasFailedDeliveryPct) {
         setFeedback({
           type: "warning",
-          message:
-            "Échec de livraison enregistré avec preuve privée. Aucune indemnité financière n'a été créditée car failed_delivery_courier_pct n'est pas configuré par la Direction.",
+          message: t.failedDeliveryNoIndemnity,
         });
       } else {
         setFeedback({
           type: "success",
-          message: `Statut mis à jour : ${ORDER_STATUS_LABELS[targetStatus]}.`,
+          message: `${t.statusUpdatedPrefix} ${orderStatusLabels[targetStatus]}.`,
         });
       }
 
@@ -1152,7 +1157,7 @@ export function CourierWorkspaceView({
   };
 
   return (
-    <div className="space-y-6">
+    <div dir={isRtl ? "rtl" : "ltr"} className="space-y-6">
       {isMergedCloser ? (
         <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#F5B700]/60 bg-[#071124] px-4 py-3 text-white shadow-sm">
           <div className="flex items-center gap-2.5 text-xs">
@@ -1161,46 +1166,31 @@ export function CourierWorkspaceView({
             </span>
             <div>
               <p className="font-extrabold">
-                Espace fusionné Livreur &amp; Closer actif
+                {t.mergedWorkspaceBannerTitle}
               </p>
               <p className="text-[11px] text-slate-300">
-                Passez à tout moment de vos tournées à vos appels Closer.
+                {t.mergedWorkspaceBannerBody}
               </p>
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
             <Link
               href="/closer"
-              className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20"
-            >
-              Accueil fusionné
-            </Link>
-            <Link
-              href="/closer/appels"
               className="rounded-xl bg-[#F5B700] px-3 py-1.5 text-xs font-extrabold text-[#071124] hover:bg-[#e0a800]"
             >
-              Ouvrir les appels Closer
-            </Link>
-            <Link
-              href="/closer/gains"
-              className="rounded-xl bg-white/10 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/20"
-            >
-              Gains fusionnés
+              {t.openCloserSpace}
             </Link>
           </div>
         </section>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-dashed border-slate-300 bg-white px-4 py-2.5 text-xs text-slate-600">
-          <span>
-            Vous souhaitez aussi confirmer les commandes en tant que{" "}
-            <strong>Closer</strong> avec le même e-mail ?
-          </span>
+          <span>{t.cumulCloserNotice}</span>
           <Link
             href="/inscription?mode=cumul"
             className="inline-flex items-center gap-1 font-bold text-[#1D63DC] hover:underline"
           >
             <Headphones className="h-3.5 w-3.5" />
-            Demander l&apos;accès Closer
+            {t.cumulCloserLink}
           </Link>
         </div>
       )}
@@ -1212,10 +1202,10 @@ export function CourierWorkspaceView({
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h1 className="text-xl font-extrabold text-[#071124]">
-                Espace Livreur
+                {t.workspaceTitle}
               </h1>
               <p className="text-xs text-slate-600">
-                Bonjour {firstName}, voici votre activité du jour.
+                {t.greeting(firstName)}
               </p>
             </div>
 
@@ -1229,7 +1219,7 @@ export function CourierWorkspaceView({
                   : "bg-slate-200 text-slate-700"
               }`}
             >
-              <span>{isOnline ? "En ligne" : "En pause"}</span>
+              <span>{isOnline ? t.online : t.paused}</span>
               <span
                 className={`h-3.5 w-3.5 rounded-full bg-white shadow-sm transition-transform ${
                   isOnline ? "translate-x-0.5" : "-translate-x-0.5"
@@ -1240,28 +1230,28 @@ export function CourierWorkspaceView({
 
           {/* Mini Bannière Hero */}
           <div className="relative overflow-hidden rounded-2xl bg-[#071124] px-5 py-5 text-white">
-            <div className="pointer-events-none absolute inset-y-0 right-0 w-2/3 opacity-65">
+            <div className="pointer-events-none absolute inset-y-0 end-0 w-2/3 opacity-65">
               <Image
                 src="/images/hero-livret-express.jpg"
-                alt="LIVRET EXPRESS Livraison"
+                alt="LIVRET EXPRESS"
                 fill
                 sizes="(max-width: 768px) 100vw, 480px"
                 className="object-cover object-right"
               />
               <div className="absolute inset-0 bg-gradient-to-r from-[#071124] via-[#071124]/85 to-transparent" />
             </div>
-            <div className="relative z-10 max-w-[230px]">
-              <p className="text-lg font-black italic tracking-tight">
+            <div className="relative z-10 max-w-[240px]">
+              <p className="text-lg font-black italic tracking-tight" dir="ltr">
                 <span className="text-white">LIVRET </span>
                 <span className="text-[#F5B700]">EXPRESS</span>
               </p>
               <p className="mt-1 text-xs font-medium text-slate-200">
-                Vos livraisons en toute simplicité !
+                {t.bannerTagline}
               </p>
             </div>
           </div>
 
-          {/* 4 cartes KPI 2x2 */}
+          {/* 4 cartes KPI 2x2 lisibles sans coupure de texte */}
           <div className="grid grid-cols-2 gap-3">
             <a
               href="#missions"
@@ -1274,8 +1264,8 @@ export function CourierWorkspaceView({
                 <p className="text-xl font-black text-[#071124]">
                   {toDeliverDeliveries.length + awaitingFeeMissions.length}
                 </p>
-                <p className="truncate text-[11px] font-semibold text-slate-600">
-                  Livraisons à faire
+                <p className="text-[11px] font-semibold leading-snug text-slate-600">
+                  {t.kpiToDeliver}
                 </p>
               </div>
             </a>
@@ -1291,8 +1281,8 @@ export function CourierWorkspaceView({
                 <p className="text-xl font-black text-[#071124]">
                   {deliveredDeliveries.length}
                 </p>
-                <p className="truncate text-[11px] font-semibold text-slate-600">
-                  Livraisons effectuées
+                <p className="text-[11px] font-semibold leading-snug text-slate-600">
+                  {t.kpiDelivered}
                 </p>
               </div>
             </a>
@@ -1308,8 +1298,8 @@ export function CourierWorkspaceView({
                 <p className="text-xl font-black text-[#071124]">
                   {inProgressDeliveries.length}
                 </p>
-                <p className="truncate text-[11px] font-semibold text-slate-600">
-                  En cours
+                <p className="text-[11px] font-semibold leading-snug text-slate-600">
+                  {t.kpiInProgress}
                 </p>
               </div>
             </a>
@@ -1325,8 +1315,8 @@ export function CourierWorkspaceView({
                 <p className="text-xl font-black text-[#071124]">
                   {returnsDeliveries.length}
                 </p>
-                <p className="truncate text-[11px] font-semibold text-slate-600">
-                  Retours / Échecs
+                <p className="text-[11px] font-semibold leading-snug text-slate-600">
+                  {t.kpiReturns}
                 </p>
               </div>
             </a>
@@ -1337,14 +1327,12 @@ export function CourierWorkspaceView({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-extrabold text-[#071124]">
                 <BarChart3 className="h-4 w-4 text-[#071124]" />
-                <span>Mes gains du jour</span>
+                <span>{t.todayEarningsTitle}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setHideEarnings((v) => !v)}
-                aria-label={
-                  hideEarnings ? "Afficher mes gains" : "Masquer mes gains"
-                }
+                aria-label={hideEarnings ? t.showEarnings : t.hideEarnings}
                 className="rounded-lg p-1 text-slate-500 hover:bg-slate-200 hover:text-[#071124]"
               >
                 {hideEarnings ? (
@@ -1360,13 +1348,13 @@ export function CourierWorkspaceView({
                 <Coins className="h-5 w-5" />
               </span>
               <div>
-                <p className="text-2xl font-black text-[#071124]">
+                <p className="text-2xl font-black text-[#071124]" dir="ltr">
                   {hideEarnings ? "•••••• FCFA" : formatFcfa(todayEarningsXaf)}
                 </p>
                 <p className="text-[11px] text-slate-600">
-                  {todayDeliveredDeliveries.length} livraison(s) effectuée(s)
-                  aujourd&apos;hui • Espèces en main :{" "}
-                  <strong>
+                  {t.todayDeliveredSummary(todayDeliveredDeliveries.length)} •{" "}
+                  {t.cashInHandLabel}{" "}
+                  <strong dir="ltr">
                     {hideEarnings ? "••••" : formatFcfa(netCashInCustody)}
                   </strong>
                 </p>
@@ -1382,8 +1370,8 @@ export function CourierWorkspaceView({
             >
               <Calendar className="h-5 w-5 shrink-0 text-[#071124]" />
               <div className="min-w-0">
-                <p className="text-[11px] text-slate-500">Ce mois</p>
-                <p className="truncate text-sm font-extrabold text-[#071124]">
+                <p className="text-[11px] text-slate-500">{t.thisMonthLabel}</p>
+                <p className="truncate text-sm font-extrabold text-[#071124]" dir="ltr">
                   {hideEarnings ? "•••••• FCFA" : formatFcfa(monthEarningsXaf)}
                 </p>
               </div>
@@ -1395,7 +1383,9 @@ export function CourierWorkspaceView({
             >
               <Truck className="h-5 w-5 shrink-0 text-[#071124]" />
               <div className="min-w-0">
-                <p className="text-[11px] text-slate-500">Total livraisons</p>
+                <p className="text-[11px] text-slate-500">
+                  {t.totalDeliveriesLabel}
+                </p>
                 <p className="text-sm font-extrabold text-[#071124]">
                   {deliveredDeliveries.length}
                 </p>
@@ -1410,7 +1400,7 @@ export function CourierWorkspaceView({
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#F5B700] px-5 py-3.5 text-sm font-extrabold text-[#071124] shadow-sm transition hover:brightness-95"
           >
             <QrCode className="h-5 w-5" />
-            <span>Scanner un colis</span>
+            <span>{t.scanParcelBtn}</span>
           </button>
         </div>
 
@@ -1418,28 +1408,25 @@ export function CourierWorkspaceView({
         <div className="flex flex-col overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm lg:col-span-6">
           <div className="bg-[#071124] px-5 py-4 text-white">
             <h2 className="text-base font-extrabold">
-              Mes livraisons (Aujourd&apos;hui)
+              {t.myDeliveriesTodayTitle}
             </h2>
           </div>
 
           {/* Onglets de filtre */}
           <div className="flex flex-wrap gap-1.5 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
             {[
-              {
-                id: "all" as const,
-                label: `Toutes (${deliveries.length})`,
-              },
+              { id: "all" as const, label: t.tabAll(deliveries.length) },
               {
                 id: "in_progress" as const,
-                label: `En cours (${inProgressDeliveries.length})`,
+                label: t.tabInProgress(inProgressDeliveries.length),
               },
               {
                 id: "to_deliver" as const,
-                label: `À livrer (${toDeliverDeliveries.length})`,
+                label: t.tabToDeliver(toDeliverDeliveries.length),
               },
               {
                 id: "delivered" as const,
-                label: `Livrées (${deliveredDeliveries.length})`,
+                label: t.tabDelivered(deliveredDeliveries.length),
               },
             ].map((tab) => (
               <button
@@ -1460,7 +1447,7 @@ export function CourierWorkspaceView({
           <div className="flex-1 space-y-2.5 p-4">
             {filteredListDeliveries.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 p-8 text-center text-xs text-slate-500">
-                Aucune livraison dans cette catégorie pour le moment.
+                {t.emptyDeliveryList}
               </div>
             ) : (
               filteredListDeliveries.map((del) => {
@@ -1470,23 +1457,23 @@ export function CourierWorkspaceView({
                 const badge =
                   o.status === "delivered"
                     ? {
-                        label: "Livrée",
+                        label: t.badgeDelivered,
                         cls: "bg-[#16A34A] text-white",
                       }
                     : o.status === "picked_up" || o.status === "in_transit"
                       ? {
-                          label: "En cours",
+                          label: t.badgeInProgress,
                           cls: "bg-[#FFF3CC] text-[#92400E]",
                         }
                       : o.status === "delivery_failed" ||
                           o.status === "returned_to_warehouse" ||
                           o.status === "returned_to_merchant"
                         ? {
-                            label: "Retour / Échec",
+                            label: t.badgeReturnFailed,
                             cls: "bg-red-100 text-red-800",
                           }
                         : {
-                            label: "À livrer",
+                            label: t.badgeToDeliver,
                             cls: "bg-[#1D63DC] text-white",
                           };
 
@@ -1507,36 +1494,40 @@ export function CourierWorkspaceView({
                         <Package className="h-4 w-4" />
                       </span>
                       <div className="min-w-0 space-y-0.5">
-                        <p className="font-mono text-xs font-extrabold text-[#071124]">
+                        <p className="font-mono text-xs font-extrabold text-[#071124]" dir="ltr">
                           {o.tracking_code}
                         </p>
                         <p className="truncate text-xs font-semibold text-slate-700">
-                          {o.customer_name || "Client"}
+                          {o.customer_name || t.customerFallback}
                         </p>
-                        <p className="text-[11px] text-slate-500">
-                          {o.customer_phone || "Téléphone non renseigné"}
+                        <p className="text-[11px] text-slate-500" dir="ltr">
+                          {o.customer_phone || t.phoneMissing}
                         </p>
                         <p className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-600">
                           <MapPin className="h-3 w-3 text-[#1D63DC]" />
-                          {zone ? zone.district : "Zone non définie"}
+                          {zone ? zone.district : t.zoneUndefined}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex shrink-0 items-center gap-2">
-                      <div className="text-right">
+                      <div className="text-end">
                         <span
                           className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ${badge.cls}`}
                         >
                           {badge.label}
                         </span>
-                        <p className="mt-1.5 text-xs font-extrabold text-[#071124]">
+                        <p className="mt-1.5 text-xs font-extrabold text-[#071124]" dir="ltr">
                           {o.cod_amount_xaf != null
                             ? formatFcfa(o.cod_amount_xaf)
-                            : "À vérifier"}
+                            : t.toVerifyPrice}
                         </p>
                       </div>
-                      <ChevronRight className="h-4 w-4 text-slate-400" />
+                      <ChevronRight
+                        className={`h-4 w-4 text-slate-400 ${
+                          isRtl ? "rotate-180" : ""
+                        }`}
+                      />
                     </div>
                   </a>
                 );
@@ -1551,7 +1542,7 @@ export function CourierWorkspaceView({
               className="flex w-full items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-3 text-xs font-extrabold text-[#1D63DC] shadow-sm transition hover:border-[#1D63DC] hover:bg-blue-50/40"
             >
               <MapPin className="h-4 w-4" />
-              <span>Voir l&apos;itinéraire sur la carte</span>
+              <span>{t.viewRouteBtn}</span>
             </button>
           </div>
         </div>
@@ -1577,13 +1568,13 @@ export function CourierWorkspaceView({
       <section id="missions" className="scroll-mt-20 space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold text-slate-900">
-            Missions & tarifs à valider ({awaitingFeeMissions.length})
+            {t.sectionMissionsTitle(awaitingFeeMissions.length)}
           </h2>
         </div>
 
         {awaitingFeeMissions.length === 0 ? (
           <div className="rounded-3xl border border-slate-200 bg-white p-6 text-center text-sm text-slate-600 shadow-sm">
-            Aucune mission en attente de proposition ou d’approbation de tarif.
+            {t.sectionMissionsEmpty}
           </div>
         ) : (
           <div className="space-y-4">
@@ -1595,7 +1586,7 @@ export function CourierWorkspaceView({
       {/* SECTION 2 : TOURNÉE DU JOUR */}
       <section id="tournee" className="scroll-mt-20 space-y-3">
         <h2 className="text-lg font-bold text-slate-900">
-          Tournée du jour ({activeRouteMissions.length})
+          {t.sectionRouteTitle(activeRouteMissions.length)}
         </h2>
 
         {activeRouteMissions.length === 0 ? (
@@ -1612,82 +1603,72 @@ export function CourierWorkspaceView({
       {/* SECTION 3 : FIN DE LIVRAISON, ESPÈCES & RÉGLAGES MÉTIER */}
       <section id="caisse" className="scroll-mt-20 space-y-4">
         <h2 className="text-lg font-bold text-slate-900">
-          Ma caisse, espèces & gains
+          {t.sectionCashTitle}
         </h2>
 
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs text-slate-500">Espèces encaissées (COD)</p>
-            <p className="mt-1 text-xl font-extrabold text-slate-900">
+            <p className="text-xs text-slate-500">{t.codCollectedCard}</p>
+            <p className="mt-1 text-xl font-extrabold text-slate-900" dir="ltr">
               {formatFcfa(totalCashCollected)}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              Déjà reversé / réconcilié : {formatFcfa(totalCashReconciled)}
+              {t.alreadyReconciled}{" "}
+              <span dir="ltr">{formatFcfa(totalCashReconciled)}</span>
             </p>
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs text-slate-500">
-              Plafond d’espèces (Direction)
-            </p>
-            <p className="mt-1 text-xl font-extrabold text-slate-900">
+            <p className="text-xs text-slate-500">{t.cashCapCard}</p>
+            <p className="mt-1 text-xl font-extrabold text-slate-900" dir="ltr">
               {financialRules.max_courier_cash_holding_xaf !== null
                 ? formatFcfa(financialRules.max_courier_cash_holding_xaf)
-                : "Non configuré"}
+                : t.notConfigured}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              Règle active :{" "}
-              {financialRules.rule_name ?? "Aucune règle active"}
+              {t.activeRuleLabel}{" "}
+              {financialRules.rule_name ?? t.noActiveRuleLabel}
             </p>
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <p className="text-xs text-slate-500">
-              Tarifs approuvés sur livraisons effectuées
-            </p>
-            <p className="mt-1 text-xl font-extrabold text-brand-forest">
+            <p className="text-xs text-slate-500">{t.approvedFeesCard}</p>
+            <p className="mt-1 text-xl font-extrabold text-brand-forest" dir="ltr">
               {formatFcfa(totalApprovedFeesOnDelivered)}
             </p>
             <p className="mt-1 text-[11px] text-slate-500">
-              Reversements enregistrés : {payouts.length}
+              {t.payoutsCountLabel(payouts.length)}
             </p>
           </div>
         </div>
 
-        {/* Réglages et demande de reversement (aucun montant ni compte prérempli) */}
+        {/* Règles financières publiées par la Direction (sans noms techniques internes) */}
         <div className="rounded-3xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
           <div className="flex items-start gap-3">
             <ShieldAlert className="mt-0.5 h-5 w-5 shrink-0 text-brand-orange" />
             <div className="space-y-2 text-xs">
-              <p className="text-sm font-bold">
-                Paramètres financiers Direction & règles applicables
-              </p>
+              <p className="text-sm font-bold">{t.rulesCardTitle}</p>
 
               {missingSettingsMessages.length > 0 ? (
-                <ul className="list-disc space-y-1 pl-4">
+                <ul className="list-disc space-y-1 ps-4">
                   {missingSettingsMessages.map((msg) => (
                     <li key={msg}>{msg}</li>
                   ))}
                 </ul>
               ) : (
-                <p>
-                  Règle active ({financialRules.rule_name}) : plafond espèces{" "}
-                  {formatFcfa(
-                    financialRules.max_courier_cash_holding_xaf ?? 0
-                  )}{" "}
-                  (en cas de dépassement après encaissement, les nouvelles
-                  missions et prises en charge sont suspendues jusqu’à
-                  réconciliation en caisse) • indemnisation échec :{" "}
-                  {financialRules.failed_delivery_courier_pct ?? 0}%.
-                </p>
+                financialRules.max_courier_cash_holding_xaf !== null &&
+                financialRules.failed_delivery_courier_pct !== null && (
+                  <p>
+                    {t.ruleActiveSummary(
+                      financialRules.rule_name ?? "",
+                      formatFcfa(financialRules.max_courier_cash_holding_xaf),
+                      `${financialRules.failed_delivery_courier_pct}%`
+                    )}
+                  </p>
+                )
               )}
 
-              <p>
-                La réconciliation de vos espèces est effectuée par un
-                Administrateur habilité (<code>can_reconcile_cash</code>) ou la
-                Direction. La validation et le paiement final des reversements
-                sont réservés à la Direction.
-              </p>
+              <p>{t.ruleCashRoleNote}</p>
             </div>
           </div>
         </div>
@@ -1695,13 +1676,9 @@ export function CourierWorkspaceView({
         {/* Demande de reversement par le Livreur */}
         <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
           <h3 className="text-base font-bold text-slate-900">
-            Demander un reversement de mes gains
+            {t.payoutRequestTitle}
           </h3>
-          <p className="mt-1 text-xs text-slate-600">
-            Aucun montant, numéro de compte ni mode n’est prérempli. Un
-            reversement n’apparaît comme payé qu’après confirmation réelle par
-            la Direction.
-          </p>
+          <p className="mt-1 text-xs text-slate-600">{t.payoutRequestDesc}</p>
 
           <form
             onSubmit={async (e) => {
@@ -1747,13 +1724,13 @@ export function CourierWorkspaceView({
           >
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Montant demandé (FCFA)
+                {t.payoutAmountLabel}
               </label>
               <input
                 type="number"
                 min={1}
                 disabled={!financialRules.has_accounting_rule || busyKey === "request-payout"}
-                placeholder="Saisir le montant"
+                placeholder={t.payoutAmountPlaceholder}
                 value={payoutAmountInput}
                 onChange={(e) => setPayoutAmountInput(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm disabled:bg-slate-100"
@@ -1761,7 +1738,7 @@ export function CourierWorkspaceView({
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Mode souhaité
+                {t.payoutMethodLabel}
               </label>
               <select
                 value={payoutMethodInput}
@@ -1769,11 +1746,11 @@ export function CourierWorkspaceView({
                 onChange={(e) => setPayoutMethodInput(e.target.value)}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm disabled:bg-slate-100"
               >
-                <option value="">— Choisir un mode —</option>
-                <option value="airtel_money">Airtel Money</option>
-                <option value="moov_money">Moov Money</option>
-                <option value="bank_transfer">Virement bancaire</option>
-                <option value="cash_agency">Paiement en agence / espèces</option>
+                <option value="">{t.payoutChooseMethod}</option>
+                <option value="airtel_money">{t.methods.airtel_money}</option>
+                <option value="moov_money">{t.methods.moov_money}</option>
+                <option value="bank_transfer">{t.methods.bank_transfer}</option>
+                <option value="cash_agency">{t.methods.cash_agency}</option>
               </select>
             </div>
             <div className="flex items-end">
@@ -1787,10 +1764,10 @@ export function CourierWorkspaceView({
               >
                 <Banknote className="h-4 w-4" />
                 {!financialRules.has_accounting_rule
-                  ? "Bloqué (règle Direction requise)"
+                  ? t.payoutBlockedBtn
                   : busyKey === "request-payout"
-                    ? "Envoi..."
-                    : "Soumettre ma demande"}
+                    ? t.payoutSubmittingBtn
+                    : t.payoutSubmitBtn}
               </button>
             </div>
           </form>
@@ -1798,7 +1775,7 @@ export function CourierWorkspaceView({
           {payouts.length > 0 && (
             <div className="mt-4 space-y-2 border-t border-slate-100 pt-4 text-xs">
               <p className="font-semibold text-slate-800">
-                Historique de vos reversements ({payouts.length})
+                {t.payoutHistoryTitle(payouts.length)}
               </p>
               {payouts.map((p) => {
                 const isTrulyPaid =
@@ -1813,16 +1790,20 @@ export function CourierWorkspaceView({
                   >
                     <div>
                       <p className="font-semibold text-slate-900">
-                        {formatFcfa(p.amount_xaf)} • {p.payment_method}
+                        <span dir="ltr">{formatFcfa(p.amount_xaf)}</span> •{" "}
+                        {p.payment_method}
                       </p>
                       <p className="text-slate-600">
                         {isTrulyPaid && p.paid_at
-                          ? `Payé le ${formatNdjamenaDate(p.paid_at)} (réf. ${p.external_reference})`
+                          ? t.payoutPaidOn(
+                              formatNdjamenaDate(p.paid_at),
+                              p.external_reference ?? ""
+                            )
                           : p.status === "rejected"
-                            ? `Rejeté : ${p.rejection_reason ?? "—"}`
+                            ? t.payoutRejected(p.rejection_reason ?? "—")
                             : p.status === "approved"
-                              ? "Approuvé par la Direction (en attente de confirmation de paiement)"
-                              : "Demandé (en attente Direction)"}
+                              ? t.payoutApprovedWaiting
+                              : t.payoutRequestedWaiting}
                       </p>
                     </div>
                   </div>
@@ -1837,7 +1818,7 @@ export function CourierWorkspaceView({
       {closedMissions.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-lg font-bold text-slate-900">
-            Missions terminées ou retournées ({closedMissions.length})
+            {t.closedMissionsTitle(closedMissions.length)}
           </h2>
           <div className="space-y-4">
             {closedMissions.map((d) => renderMissionCard(d, "closed"))}
@@ -1857,11 +1838,12 @@ export function CourierWorkspaceView({
               <div className="flex items-center gap-2">
                 <QrCode className="h-5 w-5 text-[#F5B700]" />
                 <h3 className="text-base font-extrabold text-[#071124]">
-                  Scanner / Rechercher un colis
+                  {t.scanModalTitle}
                 </h3>
               </div>
               <button
                 type="button"
+                aria-label={t.closeBtn}
                 onClick={() => setScanModalOpen(false)}
                 className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
@@ -1875,7 +1857,7 @@ export function CourierWorkspaceView({
                 autoFocus
                 value={scanQuery}
                 onChange={(e) => setScanQuery(e.target.value)}
-                placeholder="Code suivi (ex. LE-2026-...) ou nom/téléphone"
+                placeholder={t.scanPlaceholder}
                 className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-[#071124] focus:border-[#1D63DC] focus:bg-white focus:outline-none"
               />
 
@@ -1883,7 +1865,7 @@ export function CourierWorkspaceView({
                 <div className="max-h-60 space-y-2 overflow-y-auto">
                   {scannedMatches.length === 0 ? (
                     <p className="rounded-xl bg-slate-50 p-3 text-center text-xs text-slate-500">
-                      Aucun colis attribué ne correspond à ce code.
+                      {t.scanEmpty}
                     </p>
                   ) : (
                     scannedMatches.map((del) => {
@@ -1902,14 +1884,18 @@ export function CourierWorkspaceView({
                           className="flex items-center justify-between rounded-xl border border-slate-200 p-3 text-xs hover:border-[#1D63DC]"
                         >
                           <div>
-                            <p className="font-mono font-bold text-[#071124]">
+                            <p className="font-mono font-bold text-[#071124]" dir="ltr">
                               {o.tracking_code}
                             </p>
                             <p className="text-slate-600">
-                              {o.customer_name} • {ORDER_STATUS_LABELS[o.status]}
+                              {o.customer_name} • {orderStatusLabels[o.status]}
                             </p>
                           </div>
-                          <ChevronRight className="h-4 w-4 text-[#1D63DC]" />
+                          <ChevronRight
+                            className={`h-4 w-4 text-[#1D63DC] ${
+                              isRtl ? "rotate-180" : ""
+                            }`}
+                          />
                         </a>
                       );
                     })
@@ -1933,11 +1919,12 @@ export function CourierWorkspaceView({
               <div className="flex items-center gap-2">
                 <Navigation className="h-5 w-5 text-[#1D63DC]" />
                 <h3 className="text-base font-extrabold text-[#071124]">
-                  Itinéraire de la tournée ({toDeliverDeliveries.length} arrêts)
+                  {t.routeModalTitle} ({toDeliverDeliveries.length})
                 </h3>
               </div>
               <button
                 type="button"
+                aria-label={t.closeBtn}
                 onClick={() => setRouteModalOpen(false)}
                 className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
               >
@@ -1948,8 +1935,7 @@ export function CourierWorkspaceView({
             <div className="mt-4 max-h-80 space-y-2.5 overflow-y-auto">
               {toDeliverDeliveries.length === 0 ? (
                 <p className="rounded-xl bg-slate-50 p-4 text-center text-xs text-slate-500">
-                  Aucun arrêt de livraison actif dans votre tournée pour le
-                  moment.
+                  {t.routeModalEmpty}
                 </p>
               ) : (
                 toDeliverDeliveries.map((del, index) => {

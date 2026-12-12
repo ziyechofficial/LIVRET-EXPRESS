@@ -767,7 +767,7 @@ export function DirectionAccountingBoard({
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Plafond espèces Livreur `max_courier_cash_holding_xaf` (FCFA)
+                  Plafond d&apos;espèces détenues par un Livreur (FCFA)
                 </label>
                 <input
                   type="number"
@@ -781,7 +781,7 @@ export function DirectionAccountingBoard({
 
               <div>
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
-                  Pourcentage échec livraison `failed_delivery_courier_pct` (%)
+                  Pourcentage d&apos;indemnisation sur échec de livraison (%)
                 </label>
                 <input
                   type="number"
@@ -942,8 +942,8 @@ export function DirectionAccountingBoard({
               </h2>
               <p className="text-xs text-slate-600">
                 Enregistre dans le grand livre les frais de livraison approuvés
-                sur missions livrées (et échecs uniquement si{" "}
-                <code>failed_delivery_courier_pct</code> est configuré).
+                sur missions livrées (et l&apos;indemnisation des échecs
+                uniquement lorsque son pourcentage officiel est configuré).
               </p>
             </div>
             <button

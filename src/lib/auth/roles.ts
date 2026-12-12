@@ -80,12 +80,40 @@ export function getProfileRoleDisplayLabel(
   profile: Pick<ProfileRow, "role"> & {
     can_deliver?: boolean | null;
     can_close?: boolean | null;
-  }
+  },
+  lang: "fr" | "en" | "ar" = "fr"
 ): string {
+  const labels = {
+    fr: {
+      ...ROLE_LABELS_FR,
+      courier_closer: "Livreur & Closer",
+    },
+    en: {
+      direction: "Management",
+      admin: "Administrator",
+      merchant_standard: "Standard Merchant",
+      merchant_pro: "PRO Merchant",
+      merchant_pro_max: "PRO MAX Merchant",
+      closer: "Closer",
+      courier: "Courier",
+      courier_closer: "Courier & Closer",
+    },
+    ar: {
+      direction: "الإدارة العامة",
+      admin: "المسؤول",
+      merchant_standard: "تاجر Standard",
+      merchant_pro: "تاجر PRO",
+      merchant_pro_max: "تاجر PRO MAX",
+      closer: "مؤكِّد الطلبات",
+      courier: "مندوب التوصيل",
+      courier_closer: "مندوب توصيل ومؤكِّد",
+    },
+  }[lang];
+
   if (isMergedCourierCloser(profile)) {
-    return "Livreur & Closer";
+    return labels.courier_closer;
   }
-  return ROLE_LABELS_FR[profile.role];
+  return labels[profile.role];
 }
 
 export function hasAdminPermission(

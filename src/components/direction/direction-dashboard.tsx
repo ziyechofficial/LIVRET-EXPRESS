@@ -132,6 +132,8 @@ export interface DirectionMetrics {
 }
 
 import { formatFcfa, formatNdjamenaDate } from "@/lib/formatters";
+import { WORKSPACE_COMMON_TRANSLATIONS } from "@/lib/i18n/app-translations";
+import { useAppLanguage } from "@/lib/i18n/translations";
 
 interface DirectionDashboardProps {
   reviewer: ProfileRow;
@@ -178,6 +180,9 @@ export function DirectionDashboard({
   kycItems,
   details,
 }: DirectionDashboardProps) {
+  const lang = useAppLanguage();
+  const dashT = WORKSPACE_COMMON_TRANSLATIONS[lang].dashboards;
+  const isRtl = lang === "ar";
   const [activeTab, setActiveTab] = useState<DirectionTab>("accueil");
   const [selectedDetail, setSelectedDetail] =
     useState<DirectionDetailCategory | null>(null);
@@ -199,34 +204,58 @@ export function DirectionDashboard({
     metrics.warehouse.openIncidentsCount +
     metrics.finances.openDisputesCount;
 
+  const tabLabels = {
+    fr: {
+      accueil: "Accueil",
+      activite: "Activité",
+      services: "Services",
+      finances: "Finances",
+      acces: "Accès",
+    },
+    en: {
+      accueil: "Home",
+      activite: "Activity",
+      services: "Services",
+      finances: "Finances",
+      acces: "Access",
+    },
+    ar: {
+      accueil: "الرئيسية",
+      activite: "النشاط",
+      services: "الخدمات",
+      finances: "المالية",
+      acces: "الصلاحيات",
+    },
+  }[lang];
+
   const TAB_ITEMS: Array<{
     id: DirectionTab;
     label: string;
     icon: typeof LayoutGrid;
     badge?: number;
   }> = [
-    { id: "accueil", label: "Accueil", icon: LayoutGrid },
+    { id: "accueil", label: tabLabels.accueil, icon: LayoutGrid },
     {
       id: "activite",
-      label: "Activité",
+      label: tabLabels.activite,
       icon: Activity,
       badge:
         metrics.pendingRequests.merchantsKyc +
         metrics.pendingRequests.couriersKyc +
         metrics.pendingRequests.closersKyc,
     },
-    { id: "services", label: "Services", icon: Layers },
-    { id: "finances", label: "Finances", icon: Coins },
+    { id: "services", label: tabLabels.services, icon: Layers },
+    { id: "finances", label: tabLabels.finances, icon: Coins },
     {
       id: "acces",
-      label: "Accès",
+      label: tabLabels.acces,
       icon: KeyRound,
       badge: metrics.pendingRequests.totalAlerts,
     },
   ];
 
   return (
-    <div className="space-y-5 pb-20 lg:pb-6">
+    <div dir={isRtl ? "rtl" : "ltr"} className="space-y-5 pb-20 lg:pb-6">
       {/* En-tête bleu nuit fidèle à la maquette Direction */}
       <div className="overflow-hidden rounded-3xl border border-[#071124]/15 bg-white shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-3 bg-[#071124] px-5 py-3.5 text-white sm:px-6">
@@ -275,7 +304,7 @@ export function DirectionDashboard({
             </span>
             <div>
               <h1 className="text-base font-extrabold text-[#0B1B36] sm:text-xl">
-                Espace Direction
+                {dashT.directionTitle}
               </h1>
               <p className="text-xs text-slate-600">
                 Propriétaire de la plateforme LIVRET EXPRESS ({reviewer.email})

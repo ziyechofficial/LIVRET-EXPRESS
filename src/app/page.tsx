@@ -1,3 +1,4 @@
+import { redirect } from "next/navigation";
 import {
   HomeLandingView,
   type PublicPlanDisplay,
@@ -44,7 +45,41 @@ const DEFAULT_PLANS: PublicPlanDisplay[] = [
   },
 ];
 
-export default async function HomePage() {
+function firstParam(val: string | string[] | undefined): string | null {
+  if (typeof val === "string") return val;
+  if (Array.isArray(val) && typeof val[0] === "string") return val[0];
+  return null;
+}
+
+export default async function HomePage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const resolvedParams = searchParams ? await searchParams : undefined;
+  if (resolvedParams) {
+    const code = firstParam(resolvedParams.code);
+    const tokenHash = firstParam(resolvedParams.token_hash);
+    const err = firstParam(resolvedParams.error);
+    const errCode = firstParam(resolvedParams.error_code);
+    if (code || tokenHash || err || errCode) {
+      const qs = new URLSearchParams();
+      for (const key of [
+        "code",
+        "token_hash",
+        "type",
+        "next",
+        "error",
+        "error_code",
+        "error_description",
+      ]) {
+        const value = firstParam(resolvedParams[key]);
+        if (value) qs.set(key, value);
+      }
+      redirect(`/auth/callback?${qs.toString()}`);
+    }
+  }
+
   let plans: PublicPlanDisplay[] = DEFAULT_PLANS;
 
   if (isSupabaseConfigured()) {

@@ -8,8 +8,20 @@ export const metadata: Metadata = {
   title: "Réinitialiser le mot de passe",
 };
 
-export default function ReinitialiserMotDePassePage() {
+function firstString(value: string | string[] | undefined): string | null {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value) && typeof value[0] === "string") return value[0];
+  return null;
+}
+
+export default async function ReinitialiserMotDePassePage({
+  searchParams,
+}: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const supabaseConfigured = isSupabaseConfigured();
+  const params = searchParams ? await searchParams : undefined;
+  const initialErrorCode = firstString(params?.erreur);
 
   return (
     <div className="min-h-screen bg-brand-surface">
@@ -17,10 +29,13 @@ export default function ReinitialiserMotDePassePage() {
       <main className="mx-auto max-w-md px-4 py-10 sm:px-6">
         {!supabaseConfigured && (
           <div className="mb-6">
-            <SupabaseNotice context="La réinitialisation nécessite un projet Supabase actif." />
+            <SupabaseNotice />
           </div>
         )}
-        <ResetPasswordForm supabaseConfigured={supabaseConfigured} />
+        <ResetPasswordForm
+          supabaseConfigured={supabaseConfigured}
+          initialErrorCode={initialErrorCode}
+        />
       </main>
     </div>
   );

@@ -442,11 +442,10 @@ export function MerchantOrdersView({
                 <div className="flex items-start gap-2">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-brand-orange" />
                   <span>
-                    Réglage manquant : aucune règle de frais de confirmation (
-                    <code>accounting_rules</code>) n’est encore définie par la
-                    Direction. Aucun frais de confirmation ni commission Closer
-                    ne sera débité/crédité tant que la règle ne sera pas
-                    configurée.
+                    Réglage manquant : les frais de confirmation n’ont pas encore
+                    été publiés par la Direction. Aucun frais de confirmation ni
+                    commission Closer ne sera débité/crédité tant que cette
+                    règle ne sera pas publiée.
                   </span>
                 </div>
               </div>

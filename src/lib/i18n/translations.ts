@@ -167,6 +167,8 @@ export interface HomeTranslations {
     languageLabel: string;
     openMenu: string;
     closeMenu: string;
+    soonBadge: string;
+    footerTagline: string;
     partialTranslationNotice: string;
   };
 }
@@ -370,8 +372,10 @@ export const HOME_TRANSLATIONS: Record<AppLanguage, HomeTranslations> = {
       languageLabel: "Langue",
       openMenu: "Ouvrir le menu",
       closeMenu: "Fermer le menu",
+      soonBadge: "Bientôt",
+      footerTagline: "Logistique et livraison professionnelle au Tchad.",
       partialTranslationNotice:
-        "La traduction EN/AR couvre actuellement l'Accueil, le Suivi et l'Aide & FAQ.",
+        "La traduction EN/AR couvre l'accueil, l'authentification, l'aide et les espaces principaux.",
     },
   },
   en: {
@@ -570,8 +574,10 @@ export const HOME_TRANSLATIONS: Record<AppLanguage, HomeTranslations> = {
       languageLabel: "Language",
       openMenu: "Open menu",
       closeMenu: "Close menu",
+      soonBadge: "Soon",
+      footerTagline: "Professional logistics and delivery in Chad.",
       partialTranslationNotice:
-        "English translation currently covers Home, Tracking, and Help & FAQ; internal workspaces remain displayed in French.",
+        "Note: official legal clauses and certain detailed internal operations/accounting tables remain shown in French reference wording.",
     },
   },
   ar: {
@@ -766,8 +772,10 @@ export const HOME_TRANSLATIONS: Record<AppLanguage, HomeTranslations> = {
       languageLabel: "اللغة",
       openMenu: "فتح القائمة",
       closeMenu: "إغلاق القائمة",
+      soonBadge: "قريباً",
+      footerTagline: "منصة اللوجستيك والتوصيل الاحترافي في تشاد.",
       partialTranslationNotice:
-        "تغطي الترجمة العربية حالياً الصفحة الرئيسية والتتبع وصفحة المساعدة والأسئلة؛ وتبقى مساحات العمل الداخلية باللغة الفرنسية.",
+        "ملاحظة: تبقى البنود القانونية الرسمية وبعض جداول العمليات والمحاسبة التفصيلية معروضة بالصيغة المرجعية الفرنسية.",
     },
   },
 };

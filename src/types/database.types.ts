@@ -1,5 +1,3 @@
-import type { UserRole } from "@/lib/auth/roles";
-
 export type Json =
   | string
   | number

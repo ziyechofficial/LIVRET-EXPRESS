@@ -11,6 +11,8 @@ import {
   X,
 } from "lucide-react";
 import type { PendingLegalReacceptance } from "@/lib/auth/session";
+import { WORKSPACE_COMMON_TRANSLATIONS } from "@/lib/i18n/app-translations";
+import { useAppLanguage } from "@/lib/i18n/translations";
 import {
   CHECKBOX_CGU_LABEL,
   CHECKBOX_PRIVACY_LABEL,
@@ -94,13 +96,12 @@ export function FullLegalReaderModal({
   privacyVersion = OFFICIAL_PRIVACY_VERSION,
   onClose,
 }: FullLegalReaderModalProps) {
+  const lang = useAppLanguage();
+  const legalT = WORKSPACE_COMMON_TRANSLATIONS[lang].legal;
   if (!mode) return null;
 
   const scoped = getConditionsForProfile(profileChoice, planChoice);
-  const title =
-    mode === "cgu"
-      ? scoped.scopeTitle
-      : "Politique de confidentialité — LIVRET EXPRESS";
+  const title = mode === "cgu" ? scoped.scopeTitle : legalT.privacyTitle;
   const version = mode === "cgu" ? cguVersion : privacyVersion;
   const sections =
     mode === "cgu" ? scoped.sections : OFFICIAL_PRIVACY_SECTIONS;
@@ -110,6 +111,7 @@ export function FullLegalReaderModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="legal-reader-title"
+      dir={lang === "ar" ? "rtl" : "ltr"}
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#071124]/70 p-3 backdrop-blur-sm sm:p-5"
     >
       <div className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl border border-slate-200 bg-[#F8FAFC] shadow-2xl">
@@ -118,7 +120,7 @@ export function FullLegalReaderModal({
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-[#F5B700] px-2.5 py-0.5 text-[10px] font-extrabold text-[#071124]">
-                {mode === "cgu" ? scoped.scopeBadge : "Confidentialité"}
+                {mode === "cgu" ? scoped.scopeBadge : legalT.privacyTitle}
               </span>
               <span className="rounded-full border border-white/25 px-2 py-0.5 text-[10px] font-semibold text-slate-200">
                 v{version}
@@ -134,7 +136,7 @@ export function FullLegalReaderModal({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Fermer le document"
+            aria-label={legalT.closeBtn}
             className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20"
           >
             <X className="h-4 w-4" />
@@ -142,22 +144,29 @@ export function FullLegalReaderModal({
         </div>
 
         {/* Corps scrollable */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
-          <LegalSectionsRenderer sections={sections} />
+        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+          {lang !== "fr" && (
+            <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-950">
+              <p className="font-bold">{legalT.nonFrenchNoticeTitle}</p>
+              <p className="mt-1">{legalT.nonFrenchNoticeBody}</p>
+            </div>
+          )}
+          <div dir="ltr">
+            <LegalSectionsRenderer sections={sections} />
+          </div>
         </div>
 
         {/* Pied */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-3.5 sm:px-6">
           <p className="text-[11px] text-slate-500">
-            Pays de lancement : Tchad • Devise : FCFA (XAF) — Document
-            provisoire à valider juridiquement avant publication.
+            LIVRET EXPRESS — Tchad • FCFA (XAF)
           </p>
           <button
             type="button"
             onClick={onClose}
             className="inline-flex min-h-[38px] items-center justify-center rounded-full bg-[#071124] px-5 text-xs font-bold text-[#F5B700] hover:bg-[#0c1d3d]"
           >
-            Fermer la lecture
+            {legalT.closeBtn}
           </button>
         </div>
       </div>
@@ -188,6 +197,8 @@ export function ProfileConditionsAcceptance({
   onTogglePrivacy,
   compact = true,
 }: ProfileConditionsAcceptanceProps) {
+  const lang = useAppLanguage();
+  const legalT = WORKSPACE_COMMON_TRANSLATIONS[lang].legal;
   const [readerMode, setReaderMode] = useState<"cgu" | "privacy" | null>(null);
   const [inlineExpanded, setInlineExpanded] = useState(false);
 
@@ -195,7 +206,10 @@ export function ProfileConditionsAcceptance({
 
   return (
     <>
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+      <div
+        dir={lang === "ar" ? "rtl" : "ltr"}
+        className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+      >
         {/* En-tête compact Bleu Marine & Jaune */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 bg-[#071124] px-4 py-3 text-white">
           <div className="flex items-center gap-2.5">
@@ -218,9 +232,16 @@ export function ProfileConditionsAcceptance({
             className="inline-flex items-center gap-1.5 rounded-full bg-[#F5B700] px-3 py-1.5 text-[11px] font-extrabold text-[#071124] shadow-sm transition hover:bg-[#ffca28]"
           >
             <BookOpen className="h-3.5 w-3.5" />
-            <span>Consulter les conditions</span>
+            <span>{legalT.readFullBtn}</span>
           </button>
         </div>
+
+        {lang !== "fr" && (
+          <div className="border-b border-amber-200 bg-amber-50 px-3.5 py-2 text-[11px] text-amber-950">
+            <strong>{legalT.nonFrenchNoticeTitle} :</strong>{" "}
+            {legalT.nonFrenchNoticeBody}
+          </div>
+        )}
 
         {/* Liste des rubriques : masquée en mode compact (uniquement sur clic) */}
         {!compact && (
@@ -370,6 +391,8 @@ export function LegalReacceptanceModal({
   planChoice = "standard",
 }: LegalReacceptanceModalProps) {
   const router = useRouter();
+  const lang = useAppLanguage();
+  const legalT = WORKSPACE_COMMON_TRANSLATIONS[lang].legal;
   const [acceptCgu, setAcceptCgu] = useState(false);
   const [acceptPrivacy, setAcceptPrivacy] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -407,17 +430,16 @@ export function LegalReacceptanceModal({
     <div
       role="dialog"
       aria-modal="true"
+      dir={lang === "ar" ? "rtl" : "ltr"}
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#071124]/80 p-4 backdrop-blur-sm"
     >
       <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-3xl bg-[#F3F5F8] p-5 shadow-2xl sm:p-6">
         <div className="mb-4 rounded-2xl bg-[#071124] p-4 text-white">
           <p className="text-xs font-extrabold uppercase tracking-wide text-[#F5B700]">
-            Mise à jour des conditions LIVRET EXPRESS
+            {legalT.reacceptanceTitle}
           </p>
           <p className="mt-1 text-xs text-slate-200">
-            Une nouvelle version des conditions applicables à votre profil (v
-            {pending.cguVersion}) a été publiée. Veuillez en prendre
-            connaissance et confirmer votre acceptation pour continuer.
+            {legalT.reacceptanceBody(pending.cguVersion)}
           </p>
         </div>
 
@@ -446,11 +468,7 @@ export function LegalReacceptanceModal({
             className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-[#F5B700] px-6 text-xs font-extrabold text-[#071124] shadow-sm hover:bg-[#ffca28] disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Check className="h-4 w-4 stroke-[3]" />
-            <span>
-              {busy
-                ? "Enregistrement..."
-                : "Confirmer et enregistrer mon acceptation"}
-            </span>
+            <span>{busy ? legalT.savingBtn : legalT.confirmBtn}</span>
           </button>
         </div>
       </div>

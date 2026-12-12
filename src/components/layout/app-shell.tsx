@@ -84,7 +84,9 @@ export function AppShell({ context, activePath, children }: AppShellProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const lang = useAppLanguage();
   const shellT = HOME_TRANSLATIONS[lang].shell;
-  const { spaceTitle, items, mobileItems } = buildRoleNavigation(context);
+  const isRtl = lang === "ar";
+  const { spaceTitle, items, mobileItems } = buildRoleNavigation(context, lang);
+  const showRefNote = lang !== "fr" && activePath !== "/livreur";
 
   const isActiveLink = (href: string) => {
     if (href.includes("#")) return false;
@@ -92,7 +94,7 @@ export function AppShell({ context, activePath, children }: AppShellProps) {
   };
 
   return (
-    <div className="min-h-screen bg-[#F3F5F8] lg:flex">
+    <div dir={isRtl ? "rtl" : "ltr"} className="min-h-screen bg-[#F3F5F8] lg:flex">
       {/* Barre latérale fixe PC (Bleu nuit & Or LIVRET EXPRESS) */}
       <aside className="hidden w-64 shrink-0 flex-col justify-between bg-[#071124] text-white lg:flex">
         <div>
@@ -140,7 +142,7 @@ export function AppShell({ context, activePath, children }: AppShellProps) {
                     </span>
                   ) : !item.readyAtCurrentStage ? (
                     <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] text-slate-300">
-                      Bientôt
+                      {shellT.soonBadge}
                     </span>
                   ) : null}
                 </Link>
@@ -153,7 +155,7 @@ export function AppShell({ context, activePath, children }: AppShellProps) {
           <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 text-xs text-slate-200">
             <p className="font-semibold text-[#F5B700]">LIVRET EXPRESS</p>
             <p className="mt-1 text-[11px] text-slate-300">
-              Logistique et livraison professionnelle au Tchad.
+              {shellT.footerTagline}
             </p>
             <div className="mt-2 space-y-1 text-[10.5px] text-slate-300">
               <p>
@@ -212,7 +214,7 @@ export function AppShell({ context, activePath, children }: AppShellProps) {
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(true)}
-                aria-label="Ouvrir le menu"
+                aria-label={shellT.openMenu}
                 className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-[#071124] lg:hidden"
               >
                 <Menu className="h-5 w-5" />
@@ -230,7 +232,7 @@ export function AppShell({ context, activePath, children }: AppShellProps) {
             <div className="flex items-center gap-2">
               <LanguageSwitcher variant="light" compact />
               <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-[#1D63DC]">
-                {getProfileRoleDisplayLabel(context.profile)}
+                {getProfileRoleDisplayLabel(context.profile, lang)}
               </span>
               {context.plan && (
                 <span className="hidden rounded-full bg-[#FFF3CC] px-3 py-1 text-xs font-bold text-[#071124] sm:inline-flex">
@@ -242,7 +244,7 @@ export function AppShell({ context, activePath, children }: AppShellProps) {
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 sm:px-6">
-          {lang !== "fr" && (
+          {showRefNote && (
             <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-900">
               {shellT.partialTranslationNotice}
             </div>
@@ -299,7 +301,7 @@ export function AppShell({ context, activePath, children }: AppShellProps) {
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  aria-label="Fermer le menu"
+                  aria-label={shellT.closeMenu}
                   className="rounded-lg p-1.5 text-slate-200 hover:bg-white/10"
                 >
                   <X className="h-5 w-5" />

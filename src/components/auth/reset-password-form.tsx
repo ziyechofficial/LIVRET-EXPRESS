@@ -4,16 +4,24 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Eye, EyeOff, KeyRound, Lock } from "lucide-react";
+import { AUTH_TRANSLATIONS } from "@/lib/i18n/app-translations";
+import { useAppLanguage } from "@/lib/i18n/translations";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 interface ResetPasswordFormProps {
   supabaseConfigured: boolean;
+  initialErrorCode?: string | null;
 }
 
 export function ResetPasswordForm({
   supabaseConfigured,
+  initialErrorCode = null,
 }: ResetPasswordFormProps) {
   const router = useRouter();
+  const lang = useAppLanguage();
+  const t = AUTH_TRANSLATIONS[lang];
+  const isRtl = lang === "ar";
+
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -24,7 +32,7 @@ export function ResetPasswordForm({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!supabaseConfigured) {
+    if (!supabaseConfigured || initialErrorCode) {
       setCheckingSession(false);
       return;
     }
@@ -47,38 +55,38 @@ export function ResetPasswordForm({
 
     void init();
 
-    const { data: listener } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!mounted) return;
-      if (event === "PASSWORD_RECOVERY" || Boolean(session?.user)) {
-        setSessionReady(true);
-        setCheckingSession(false);
+    const { data: listener } = supabase.auth.onAuthStateChange(
+      (event, session) => {
+        if (!mounted) return;
+        if (event === "PASSWORD_RECOVERY" || Boolean(session?.user)) {
+          setSessionReady(true);
+          setCheckingSession(false);
+        }
       }
-    });
+    );
 
     return () => {
       mounted = false;
       listener.subscription.unsubscribe();
     };
-  }, [supabaseConfigured]);
+  }, [supabaseConfigured, initialErrorCode]);
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setErrorMessage(null);
 
     if (!supabaseConfigured) {
-      setErrorMessage("Configuration Supabase manquante.");
+      setErrorMessage(t.serviceUnavailable);
       return;
     }
 
     if (newPassword.length < 8) {
-      setErrorMessage(
-        "Le nouveau mot de passe doit contenir au moins 8 caractères."
-      );
+      setErrorMessage(t.passwordTooShort);
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setErrorMessage("Les deux mots de passe ne correspondent pas.");
+      setErrorMessage(t.passwordMismatch);
       return;
     }
 
@@ -90,15 +98,11 @@ export function ResetPasswordForm({
       });
 
       if (error) {
-        setErrorMessage(
-          "Impossible de mettre à jour le mot de passe. Le lien a peut-être expiré ; demandez un nouveau lien depuis la page de connexion."
-        );
+        setErrorMessage(t.updatePasswordError);
         return;
       }
 
-      setSuccessMessage(
-        "Votre mot de passe a bien été mis à jour. Vous pouvez maintenant vous connecter."
-      );
+      setSuccessMessage(t.updatePasswordSuccess);
       setTimeout(() => {
         router.push("/connexion");
       }, 1800);
@@ -108,35 +112,38 @@ export function ResetPasswordForm({
   };
 
   return (
-    <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+    <div
+      dir={isRtl ? "rtl" : "ltr"}
+      className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8"
+    >
       <div className="text-center">
         <div className="mx-auto inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EEF4FF] text-[#1D63DC]">
           <KeyRound className="h-6 w-6" />
         </div>
         <h1 className="mt-4 text-2xl font-bold text-slate-900">
-          Nouveau mot de passe
+          {t.resetPageTitle}
         </h1>
-        <p className="mt-1.5 text-sm text-slate-600">
-          Choisissez un mot de passe d’au moins 8 caractères pour sécuriser
-          votre compte LIVRET EXPRESS.
-        </p>
+        <p className="mt-1.5 text-sm text-slate-600">{t.resetPageSubtitle}</p>
       </div>
 
       {checkingSession ? (
         <p className="mt-6 text-center text-sm text-slate-500">
-          Vérification du lien de réinitialisation...
+          {t.checkingLink}
         </p>
       ) : !sessionReady && !successMessage ? (
         <div className="mt-6 space-y-4">
           <p className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            Lien de réinitialisation manquant ou expiré. Demandez un nouveau
-            lien depuis l’écran de connexion.
+            {initialErrorCode === "lien_expire"
+              ? t.callbackErrors.lien_expire
+              : initialErrorCode === "lien_invalide"
+                ? t.callbackErrors.lien_invalide
+                : t.missingOrExpiredLink}
           </p>
           <Link
-            href="/connexion"
+            href="/connexion?recuperation=1"
             className="flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#1D63DC] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#1751b8]"
           >
-            Retour à la connexion
+            {t.backToLogin}
           </Link>
         </div>
       ) : successMessage ? (
@@ -149,7 +156,7 @@ export function ResetPasswordForm({
             href="/connexion"
             className="flex min-h-[44px] w-full items-center justify-center rounded-xl bg-[#1D63DC] px-4 py-2.5 text-sm font-bold text-white transition hover:bg-[#1751b8]"
           >
-            Se connecter maintenant
+            {t.signInNowBtn}
           </Link>
         </div>
       ) : (
@@ -159,10 +166,10 @@ export function ResetPasswordForm({
               htmlFor="new-password"
               className="mb-1.5 block text-sm font-medium text-slate-800"
             >
-              Nouveau mot de passe
+              {t.newPasswordLabel}
             </label>
             <div className="relative">
-              <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Lock className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 id="new-password"
                 type={showPassword ? "text" : "password"}
@@ -170,18 +177,14 @@ export function ResetPasswordForm({
                 minLength={8}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                placeholder="Minimum 8 caractères"
-                className="w-full rounded-xl border border-slate-300 bg-white py-3 pl-10 pr-11 text-sm text-slate-900 outline-none focus:border-[#1D63DC] focus:ring-2 focus:ring-[#1D63DC]/20"
+                placeholder={t.newPasswordPlaceholder}
+                className="w-full rounded-xl border border-slate-300 bg-white py-3 pe-11 ps-10 text-sm text-slate-900 outline-none focus:border-[#1D63DC] focus:ring-2 focus:ring-[#1D63DC]/20"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword((prev) => !prev)}
-                aria-label={
-                  showPassword
-                    ? "Masquer le mot de passe"
-                    : "Afficher le mot de passe"
-                }
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
+                aria-label={showPassword ? t.hidePassword : t.showPassword}
+                className="absolute end-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-700"
               >
                 {showPassword ? (
                   <EyeOff className="h-4 w-4" />
@@ -197,10 +200,10 @@ export function ResetPasswordForm({
               htmlFor="confirm-password"
               className="mb-1.5 block text-sm font-medium text-slate-800"
             >
-              Confirmer le mot de passe
+              {t.confirmPasswordLabel}
             </label>
             <div className="relative">
-              <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Lock className="pointer-events-none absolute start-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 id="confirm-password"
                 type={showPassword ? "text" : "password"}
@@ -208,8 +211,8 @@ export function ResetPasswordForm({
                 minLength={8}
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                placeholder="Retapez le mot de passe"
-                className="w-full rounded-xl border border-slate-300 bg-white py-3 pl-10 pr-4 text-sm text-slate-900 outline-none focus:border-[#1D63DC] focus:ring-2 focus:ring-[#1D63DC]/20"
+                placeholder={t.confirmPasswordPlaceholder}
+                className="w-full rounded-xl border border-slate-300 bg-white py-3 pe-4 ps-10 text-sm text-slate-900 outline-none focus:border-[#1D63DC] focus:ring-2 focus:ring-[#1D63DC]/20"
               />
             </div>
           </div>
@@ -228,9 +231,7 @@ export function ResetPasswordForm({
             disabled={isSubmitting}
             className="flex min-h-[48px] w-full items-center justify-center rounded-xl bg-[#1D63DC] px-5 py-3 text-sm font-bold text-white shadow-sm transition hover:bg-[#1751b8] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isSubmitting
-              ? "Enregistrement..."
-              : "Enregistrer le nouveau mot de passe"}
+            {isSubmitting ? t.savingPasswordBtn : t.savePasswordBtn}
           </button>
         </form>
       )}

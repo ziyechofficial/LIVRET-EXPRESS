@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { selectOrResumeSubscriptionAction } from "@/actions/subscription";
 import { formatFcfa } from "@/lib/formatters";
+import { WORKSPACE_COMMON_TRANSLATIONS } from "@/lib/i18n/app-translations";
+import { useAppLanguage } from "@/lib/i18n/translations";
 import type { PlanChoice } from "@/schemas/kyc";
 import type { Database } from "@/types/database.types";
 
@@ -74,6 +76,9 @@ export function PlanSelectionView({
   defaultPlanCode,
 }: PlanSelectionViewProps) {
   const router = useRouter();
+  const lang = useAppLanguage();
+  const subT = WORKSPACE_COMMON_TRANSLATIONS[lang].subscriptions;
+  const isRtl = lang === "ar";
   const [selectedPlan, setSelectedPlan] = useState<PlanChoice>(
     currentSubscription?.plan_code ?? defaultPlanCode
   );
@@ -112,19 +117,17 @@ export function PlanSelectionView({
   };
 
   return (
-    <div className="space-y-6">
+    <div dir={isRtl ? "rtl" : "ltr"} className="space-y-6">
       <div className="rounded-3xl bg-brand-forest p-6 text-white shadow-sm sm:p-8">
         <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3 py-1 text-xs font-semibold text-emerald-100">
           <ShieldCheck className="h-4 w-4 text-emerald-300" />
-          Dossier KYC approuvé
+          KYC ✓
         </div>
         <h1 className="mt-3 text-2xl font-bold sm:text-3xl">
-          Choisissez votre forfait commerçant
+          {subT.selectTitle}
         </h1>
         <p className="mt-2 max-w-2xl text-sm text-emerald-100/90">
-          Votre identité est validée. Sélectionnez ou reprenez votre formule
-          mensuelle pour accéder au règlement et activer vos fonctionnalités
-          commerçantes.
+          {subT.selectSubtitle}
         </p>
       </div>
 
@@ -162,8 +165,8 @@ export function PlanSelectionView({
               href="/abonnement/paiement"
               className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-brand-forest px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-forest-dark"
             >
-              Reprendre cet abonnement
-              <ArrowRight className="h-4 w-4" />
+              {subT.resumePaymentBtn}
+              <ArrowRight className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} />
             </Link>
           </div>
         </section>
@@ -243,10 +246,10 @@ export function PlanSelectionView({
                   </div>
 
                   <div className="mt-4 flex items-baseline gap-1.5">
-                    <span className="text-3xl font-extrabold text-brand-forest">
+                    <span className="text-3xl font-extrabold text-brand-forest" dir="ltr">
                       {formatFcfa(plan.monthly_price_xaf)}
                     </span>
-                    <span className="text-sm text-slate-500">/ mois</span>
+                    <span className="text-sm text-slate-500">{subT.perMonth}</span>
                   </div>
 
                   <ul className="mt-5 space-y-2.5 text-sm text-slate-700">
@@ -266,8 +269,8 @@ export function PlanSelectionView({
                         href="/abonnement/paiement"
                         className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-brand-forest px-4 py-3 text-sm font-semibold text-white hover:bg-brand-forest-dark"
                       >
-                        Reprendre ce forfait
-                        <ArrowRight className="h-4 w-4" />
+                        {subT.resumePaymentBtn}
+                        <ArrowRight className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} />
                       </Link>
                     ) : (
                       <button
@@ -293,9 +296,9 @@ export function PlanSelectionView({
                       }`}
                     >
                       {isSubmitting && isSelected
-                        ? "Préparation..."
-                        : `Choisir ${plan.name}`}
-                      <ArrowRight className="h-4 w-4" />
+                        ? "..."
+                        : `${subT.confirmPlanBtn} — ${plan.name}`}
+                      <ArrowRight className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} />
                     </button>
                   )}
                 </div>

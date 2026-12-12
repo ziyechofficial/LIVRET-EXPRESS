@@ -15,8 +15,10 @@ import {
 import { signOutAction } from "@/actions/auth";
 import { KycFileCapture } from "@/components/kyc/kyc-file-capture";
 import { uploadPrivateKycDocument } from "@/lib/kyc/upload";
-import { ROLE_LABELS_FR } from "@/lib/auth/roles";
+import { getProfileRoleDisplayLabel } from "@/lib/auth/roles";
 import { formatNdjamenaDate } from "@/lib/formatters";
+import { WORKSPACE_COMMON_TRANSLATIONS } from "@/lib/i18n/app-translations";
+import { useAppLanguage } from "@/lib/i18n/translations";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 import {
   kycResubmissionSchema,
@@ -38,12 +40,6 @@ interface AccountStatusViewProps {
   userEmail: string;
 }
 
-const DOC_LABELS: Record<KycDocRow["doc_kind"], string> = {
-  id_front: "Pièce d'identité — Recto",
-  id_back: "Pièce d'identité — Verso",
-  selfie: "Selfie de vérification",
-};
-
 function profileRoleToChoice(role: ProfileRow["role"]): PublicProfileChoice {
   if (role === "closer") return "closer";
   if (role === "courier") return "courier";
@@ -58,6 +54,14 @@ export function AccountStatusView({
   userEmail,
 }: AccountStatusViewProps) {
   const router = useRouter();
+  const lang = useAppLanguage();
+  const statusT = WORKSPACE_COMMON_TRANSLATIONS[lang].status;
+  const isRtl = lang === "ar";
+  const docLabels: Record<KycDocRow["doc_kind"], string> = {
+    id_front: statusT.docFront,
+    id_back: statusT.docBack,
+    selfie: statusT.docSelfie,
+  };
 
   const effectiveChoice: PublicProfileChoice = profile
     ? profileRoleToChoice(profile.role)
@@ -274,28 +278,26 @@ export function AccountStatusView({
 
   if (!profile) {
     return (
-      <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
+      <div dir={isRtl ? "rtl" : "ltr"} className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <h1 className="text-xl font-bold text-slate-900">
-          Profil en cours d’initialisation
+          {statusT.pageTitle}
         </h1>
         <p className="mt-2 text-sm text-slate-600">
-          Vous êtes connecté avec l’adresse <strong>{userEmail}</strong>, mais
-          votre dossier d’inscription n’a pas encore été enregistré. Veuillez
-          compléter votre inscription ou contacter l’équipe.
+          <strong dir="ltr">{userEmail}</strong>
         </p>
         <div className="mt-5 flex flex-wrap gap-3">
           <Link
             href="/inscription"
             className="rounded-xl bg-brand-forest px-5 py-2.5 text-sm font-semibold text-white"
           >
-            Compléter l’inscription
+            {statusT.resubmitBtn}
           </Link>
           <form action={signOutAction}>
             <button
               type="submit"
               className="rounded-xl border border-slate-300 px-5 py-2.5 text-sm font-semibold text-slate-700"
             >
-              Se déconnecter
+              {statusT.signOutBtn}
             </button>
           </form>
         </div>
@@ -323,18 +325,20 @@ export function AccountStatusView({
             ? "rejected"
             : "pending_review";
 
+  const roleDisplayLabel = getProfileRoleDisplayLabel(profile, lang);
+
   return (
-    <div className="space-y-6">
+    <div dir={isRtl ? "rtl" : "ltr"} className="space-y-6">
       {/* En-tête identité du compte */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-            {ROLE_LABELS_FR[profile.role]}
+            {roleDisplayLabel}
           </p>
           <h1 className="mt-1 text-xl font-bold text-slate-900">
             {profile.full_name}
           </h1>
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-slate-600" dir="ltr">
             {profile.email} • {profile.phone}
           </p>
         </div>
@@ -346,7 +350,6 @@ export function AccountStatusView({
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
           >
             <RefreshCw className="h-3.5 w-3.5" />
-            Actualiser
           </button>
           <form action={signOutAction}>
             <button
@@ -354,7 +357,7 @@ export function AccountStatusView({
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
               <LogOut className="h-3.5 w-3.5" />
-              Déconnexion
+              {statusT.signOutBtn}
             </button>
           </form>
         </div>
@@ -369,14 +372,10 @@ export function AccountStatusView({
             </div>
             <div>
               <h2 className="text-xl font-bold text-slate-900">
-                Dossier en cours de vérification
+                {statusT.pendingTitle}
               </h2>
               <p className="mt-1.5 text-sm text-slate-600">
-                Votre dossier d’identité (soumission n°
-                {latestApplication?.submission_number ?? 1}) a bien été reçu et
-                est en cours de vérification par notre équipe. Aucun paiement ni
-                accès aux commandes n’est possible tant que votre dossier n’est pas
-                approuvé.
+                {statusT.pendingBody}
               </p>
             </div>
           </div>
@@ -384,7 +383,7 @@ export function AccountStatusView({
           {kycDocs.length > 0 && (
             <div className="mt-6 rounded-2xl bg-brand-surface p-4">
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                Pièces enregistrées dans l’espace privé
+                {statusT.docsTitle}
               </p>
               <ul className="mt-2.5 space-y-2 text-sm text-slate-700">
                 {kycDocs.map((doc) => (
@@ -393,10 +392,10 @@ export function AccountStatusView({
                     className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-white px-3.5 py-2.5"
                   >
                     <span className="font-medium">
-                      {DOC_LABELS[doc.doc_kind]}
+                      {docLabels[doc.doc_kind]}
                     </span>
-                    <span className="text-xs text-slate-500">
-                      Reçue le {formatNdjamenaDate(doc.uploaded_at)}
+                    <span className="text-xs text-slate-500" dir="ltr">
+                      {formatNdjamenaDate(doc.uploaded_at)}
                     </span>
                   </li>
                 ))}
@@ -414,12 +413,11 @@ export function AccountStatusView({
               <XCircle className="mt-0.5 h-6 w-6 shrink-0 text-red-600" />
               <div>
                 <h2 className="text-lg font-bold text-red-900">
-                  Dossier refusé lors de la vérification
+                  {statusT.rejectedTitle}
                 </h2>
                 <p className="mt-1 text-sm text-red-800">
-                  <strong>Motif indiqué :</strong>{" "}
-                  {latestApplication?.rejection_reason ??
-                    "Veuillez vérifier vos pièces d'identité et informations."}
+                  <strong>{statusT.rejectedReason}</strong>{" "}
+                  {latestApplication?.rejection_reason ?? ""}
                 </p>
               </div>
             </div>
@@ -642,18 +640,12 @@ export function AccountStatusView({
             </div>
             <div className="space-y-2">
               <h2 className="text-xl font-bold text-slate-900">
-                Dossier d&apos;inscription approuvé
+                {statusT.approvedTitle}
               </h2>
               {isMerchant && (
                 <>
                   <p className="text-sm text-slate-600">
-                    Votre identité a été validée par notre équipe. Vous pouvez
-                    désormais procéder au{" "}
-                    <strong>
-                      choix définitif de votre forfait (Standard 7 500 FCFA,
-                      PRO 12 500 FCFA ou PRO MAX 17 500 FCFA) et au paiement
-                    </strong>{" "}
-                    pour activer votre espace commerçant.
+                    {statusT.approvedMerchantBody}
                   </p>
                   <div className="flex flex-wrap gap-3 pt-2">
                     {currentSubscription?.status === "pending_initial_payment" ? (
@@ -661,21 +653,21 @@ export function AccountStatusView({
                         href="/abonnement/paiement"
                         className="inline-flex items-center rounded-xl bg-brand-orange px-5 py-2.5 text-sm font-semibold text-white hover:bg-amber-600"
                       >
-                        Reprendre mon paiement d’abonnement
+                        {statusT.resumePayBtn}
                       </Link>
                     ) : currentSubscription?.status === "active" ? (
                       <Link
                         href="/commercant"
                         className="inline-flex items-center rounded-xl bg-brand-forest px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-forest-dark"
                       >
-                        Accéder à mon espace commerçant
+                        {statusT.openMerchantSpaceBtn}
                       </Link>
                     ) : (
                       <Link
                         href="/abonnement/selection"
                         className="inline-flex items-center rounded-xl bg-brand-forest px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-forest-dark"
                       >
-                        Choisir mon forfait et payer
+                        {statusT.choosePlanBtn}
                       </Link>
                     )}
                   </div>
@@ -684,14 +676,14 @@ export function AccountStatusView({
               {!isMerchant && !isInternal && (
                 <>
                   <p className="text-sm text-slate-600">
-                    Votre dossier {ROLE_LABELS_FR[profile.role]} est approuvé.
+                    {statusT.approvedPartnerBody(roleDisplayLabel)}
                   </p>
                   <div className="pt-2">
                     <Link
                       href={profile.role === "closer" ? "/closer" : "/livreur"}
                       className="inline-flex items-center rounded-xl bg-brand-forest px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-forest-dark"
                     >
-                      Accéder à mon espace {ROLE_LABELS_FR[profile.role]}
+                      {statusT.openWorkspaceBtn(roleDisplayLabel)}
                     </Link>
                   </div>
                 </>
@@ -702,7 +694,7 @@ export function AccountStatusView({
                     href={profile.role === "direction" ? "/direction" : "/admin"}
                     className="inline-flex items-center rounded-xl bg-brand-forest px-5 py-2.5 text-sm font-semibold text-white hover:bg-brand-forest-dark"
                   >
-                    Ouvrir mon espace {ROLE_LABELS_FR[profile.role]}
+                    {statusT.openWorkspaceBtn(roleDisplayLabel)}
                   </Link>
                 </div>
               )}
@@ -718,11 +710,10 @@ export function AccountStatusView({
             <ShieldAlert className="mt-0.5 h-6 w-6 shrink-0 text-red-600" />
             <div>
               <h2 className="text-lg font-bold text-slate-900">
-                Compte suspendu
+                {statusT.suspendedTitle}
               </h2>
               <p className="mt-1 text-sm text-slate-600">
-                Votre compte est actuellement suspendu. Contactez
-                l’administration LIVRET EXPRESS pour plus d’informations.
+                {statusT.suspendedBody}
               </p>
             </div>
           </div>

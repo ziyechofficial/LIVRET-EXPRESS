@@ -19,6 +19,8 @@ import {
 } from "lucide-react";
 import type { CloserWorkspacePayload } from "@/lib/closer/data";
 import { formatFcfa, formatNdjamenaDate } from "@/lib/formatters";
+import { WORKSPACE_COMMON_TRANSLATIONS } from "@/lib/i18n/app-translations";
+import { useAppLanguage } from "@/lib/i18n/translations";
 import type { OrderStatus } from "@/types/database.types";
 
 export type CloserDashboardData = CloserWorkspacePayload;
@@ -71,6 +73,9 @@ export function CloserDashboardView({
 }: {
   data: CloserWorkspacePayload;
 }) {
+  const lang = useAppLanguage();
+  const dashT = WORKSPACE_COMMON_TRANSLATIONS[lang].dashboards;
+  const isRtl = lang === "ar";
   const [isOnline, setIsOnline] = useState(true);
   const [hideEarnings, setHideEarnings] = useState(false);
 
@@ -140,7 +145,7 @@ export function CloserDashboardView({
   }, [data.activeAccountingRule, confirmedTodayCount]);
 
   return (
-    <div className="space-y-6">
+    <div dir={isRtl ? "rtl" : "ltr"} className="space-y-6">
       {/* Bannière d'accueil Closer claire et aérée */}
       <section className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm">
         <div className="grid items-center gap-6 bg-gradient-to-r from-[#071124] via-[#0B1B36] to-[#112B54] p-6 text-white lg:grid-cols-12">
@@ -151,14 +156,10 @@ export function CloserDashboardView({
               </span>
               <div>
                 <h1 className="text-xl font-extrabold sm:text-2xl">
-                  {data.isMergedCourierCloser
-                    ? "Espace Livreur & Closer"
-                    : "Espace Closer"}
+                  {dashT.closerTitle}
                 </h1>
                 <p className="text-xs text-slate-300">
-                  {data.isMergedCourierCloser
-                    ? `Interface fusionnée livraisons & appels — ${data.closerName}`
-                    : `Confirmation des commandes par appel — ${data.closerName}`}
+                  {data.closerName}
                 </p>
               </div>
             </div>
@@ -175,7 +176,7 @@ export function CloserDashboardView({
                 className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[#F5B700] px-4 py-2 text-xs font-extrabold text-[#071124] shadow-sm transition hover:bg-[#e0a800]"
               >
                 <Phone className="h-4 w-4" />
-                Ouvrir les appels ({toTreatOrders.length})
+                {dashT.closerCallsTab} ({toTreatOrders.length})
               </Link>
 
               {data.isMergedCourierCloser && (
@@ -235,7 +236,7 @@ export function CloserDashboardView({
             {toTreatOrders.length}
           </p>
           <p className="mt-0.5 text-xs font-semibold text-slate-600">
-            Appels à traiter
+            {dashT.closerCallsTab}
           </p>
         </Link>
 
@@ -247,13 +248,13 @@ export function CloserDashboardView({
             <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
               <CheckCircle2 className="h-5 w-5" />
             </span>
-            <ArrowRight className="h-4 w-4 text-slate-400" />
+            <ArrowRight className={`h-4 w-4 text-slate-400 ${isRtl ? "rotate-180" : ""}`} />
           </div>
           <p className="mt-4 text-2xl font-extrabold text-[#071124]">
             {confirmedOrders.length}
           </p>
           <p className="mt-0.5 text-xs font-semibold text-slate-600">
-            Commandes confirmées
+            {dashT.closerConfirmed}
           </p>
         </Link>
 

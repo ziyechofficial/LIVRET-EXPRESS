@@ -8,7 +8,6 @@ import {
   ArrowRight,
   Banknote,
   Check,
-  CheckCircle2,
   CreditCard,
   Crown,
   Eye,
@@ -22,7 +21,6 @@ import {
   MailCheck,
   MapPin,
   ShieldAlert,
-  ShieldCheck,
   ShoppingCart,
   Smartphone,
   Store,
@@ -46,7 +44,11 @@ import {
 } from "@/lib/kyc/official-cgu";
 import { uploadPrivateKycDocument } from "@/lib/kyc/upload";
 import type { LocalPaymentMethodInfo } from "@/lib/payments/local-instructions";
+import { LanguageSwitcher } from "@/components/ui/language-switcher";
+import { REGISTRATION_TRANSLATIONS } from "@/lib/i18n/registration-translations";
+import { useAppLanguage } from "@/lib/i18n/translations";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { getAuthRedirectUrl } from "@/lib/supabase/config";
 import {
   accountCreationStepSchema,
   legalConsentsSchema,
@@ -175,13 +177,6 @@ const FALLBACK_PLANS: Array<{
   },
 ];
 
-const STEP_LABELS: Record<1 | 2 | 3 | 4, string> = {
-  1: "Informations personnelles & sécurité",
-  2: "Vérification d'identité (caméra)",
-  3: "Photo (Selfie en direct)",
-  4: "Finalisation de la demande",
-};
-
 function splitFullName(fullName: string): {
   lastName: string;
   firstName: string;
@@ -208,6 +203,9 @@ export function RegistrationWizard({
   initialProfile = null,
   initialPlan = "standard",
 }: RegistrationWizardProps) {
+  const lang = useAppLanguage();
+  const regT = REGISTRATION_TRANSLATIONS[lang];
+  const isRtl = lang === "ar";
   const initialNames = splitFullName(existingUser?.fullName ?? "");
 
   const [activeUser, setActiveUser] = useState<AuthenticatedApplicant | null>(
@@ -313,9 +311,16 @@ export function RegistrationWizard({
   ).sort((a, b) => a.localeCompare(b, "fr"));
 
   const resolvedProfile: PublicProfileChoice = profileChoice ?? "merchant";
-  const activeProfileMeta =
+  const activeProfileBase =
     PROFILE_CARDS.find((c) => c.id === resolvedProfile) ?? PROFILE_CARDS[0];
-  const ActiveProfileIcon = activeProfileMeta.icon;
+  const activeProfileLoc = regT.profiles[resolvedProfile];
+  const activeProfileMeta = {
+    ...activeProfileBase,
+    title: activeProfileLoc.title,
+    subtitle: activeProfileLoc.subtitle,
+    badgeLabel: activeProfileLoc.badgeLabel,
+  };
+  const ActiveProfileIcon = activeProfileBase.icon;
 
   const resolvedPlans = FALLBACK_PLANS.map((fallback) => {
     const dbMatch = plans.find((p) => p.code === fallback.code);
@@ -361,19 +366,22 @@ export function RegistrationWizard({
 
   const translateAuthError = (rawMessage: string): string => {
     if (/invalid\s*login\s*credentials/i.test(rawMessage)) {
-      return "E-mail non confirmé ou mot de passe incorrect pour ce compte. Saisissez le code de confirmation reçu par e-mail, ou revenez à l'étape 1 pour vérifier votre adresse e-mail et votre mot de passe.";
+      return "Vérification impossible avec ces identifiants. Si vous venez de créer le compte, ouvrez le lien (ou saisissez le code) reçu par e-mail, ou vérifiez votre mot de passe à l'étape 1.";
     }
     if (/email\s*not\s*confirmed/i.test(rawMessage)) {
-      return "Votre adresse e-mail n'est pas encore confirmée. Saisissez le code reçu par e-mail (ou ouvrez le lien reçu dans votre boîte mail / spams).";
+      return "Votre adresse e-mail n'est pas encore confirmée. Ouvrez le lien reçu dans votre boîte mail (ou vos spams) ou saisissez le code affiché dans cet e-mail.";
     }
     if (/rate\s*limit|too\s*many|over_email_send_rate_limit/i.test(rawMessage)) {
-      return "Le serveur d'envoi d'e-mails est temporairement saturé ou limité (trop de tentatives récentes ou service SMTP Supabase restreint). Patientez 60 secondes avant de réessayer, vérifiez l'orthographe de votre adresse e-mail et vos spams.";
+      return "Trop de demandes d'envoi d'e-mail récemment sur le serveur. Aucun nouvel e-mail n'a été envoyé : patientez 60 secondes avant de réessayer, puis vérifiez aussi vos courriers indésirables (spams).";
     }
-    if (/error\s*sending\s*(confirmation|recovery|magic)\s*email|smtp|bounce/i.test(rawMessage)) {
-      return "Impossible d'envoyer l'e-mail de confirmation depuis le serveur actuel. Vérifiez votre adresse e-mail ou réessayez après configuration du SMTP LIVRET EXPRESS.";
+    if (/error\s*sending\s*(confirmation|recovery|magic)\s*email|smtp|bounce|mailer/i.test(rawMessage)) {
+      return "Erreur de configuration de l'envoi d'e-mails sur le serveur : aucun message n'a pu être envoyé. L'équipe LIVRET EXPRESS doit finaliser le serveur d'envoi (SMTP) dans Supabase.";
     }
-    if (/otp|token.*expired|invalid.*token/i.test(rawMessage)) {
-      return "Code de confirmation invalide ou expiré. Cliquez sur « Renvoyer » pour en recevoir un nouveau.";
+    if (/otp_expired|token.*expired|expired/i.test(rawMessage)) {
+      return "Ce lien ou ce code de confirmation a expiré. Demandez un nouvel e-mail de confirmation.";
+    }
+    if (/otp|invalid.*token|already/i.test(rawMessage)) {
+      return "Ce code ou ce lien n'est plus valide ou a déjà été utilisé. Demandez un nouvel e-mail pour continuer.";
     }
     return rawMessage;
   };
@@ -491,10 +499,7 @@ export function RegistrationWizard({
     setIsCreatingAccount(true);
     try {
       const supabase = createSupabaseBrowserClient();
-      const emailRedirectTo =
-        typeof window !== "undefined"
-          ? `${window.location.origin}/auth/callback?next=/inscription`
-          : undefined;
+      const emailRedirectTo = getAuthRedirectUrl("/inscription");
       const cleanPhone = parsedDetails.success
         ? parsedDetails.data.phone
         : phone.trim();
@@ -554,7 +559,7 @@ export function RegistrationWizard({
           ) {
             setExistingAccountRecoveryEmail(normalizedEmailInput);
             throw new Error(
-              "Un compte existe déjà avec cette adresse e-mail. Saisissez le mot de passe initialement choisi, ou débloquez la reprise ci-dessous avec un code envoyé sur votre e-mail."
+              "Cette adresse e-mail ne peut pas être validée avec ce mot de passe. S'il s'agit déjà de votre compte, saisissez son mot de passe habituel, utilisez la connexion, ou demandez un code de reprise ci-dessous envoyé uniquement à cette boîte mail."
             );
           }
         } else if (!serverReg.serviceUnconfigured && serverReg.error) {
@@ -631,7 +636,7 @@ export function RegistrationWizard({
 
           setExistingAccountRecoveryEmail(normalizedEmailInput);
           throw new Error(
-            "Un compte existe déjà avec cette adresse e-mail (ex. : inscription précédente non terminée). Vous pouvez reprendre votre dossier ci-dessous avec un code envoyé par e-mail ou réinitialiser votre mot de passe."
+            "Cette adresse e-mail ne peut pas être validée avec ce mot de passe. S'il s'agit d'une inscription non terminée, vous pouvez demander un lien ou code de reprise envoyé uniquement à cette adresse, ou réinitialiser votre mot de passe depuis la page Connexion."
           );
         }
 
@@ -764,10 +769,7 @@ export function RegistrationWizard({
         email: existingAccountRecoveryEmail,
         options: {
           shouldCreateUser: false,
-          emailRedirectTo:
-            typeof window !== "undefined"
-              ? `${window.location.origin}/auth/callback?next=/inscription`
-              : undefined,
+          emailRedirectTo: getAuthRedirectUrl("/inscription"),
         },
       });
       if (error) {
@@ -779,7 +781,7 @@ export function RegistrationWizard({
       setRecoveryOtpSent(true);
       setResendCooldownSec(60);
       setRecoveryFeedbackMsg(
-        `Un code de reprise vient d'être envoyé à ${existingAccountRecoveryEmail}. Saisissez-le ci-dessous pour continuer votre inscription.`
+        `Si un compte correspond à ${existingAccountRecoveryEmail}, un e-mail de reprise vient d'être envoyé. Ouvrez le lien reçu ou saisissez le code ci-dessous, et vérifiez aussi vos spams.`
       );
     } catch (err) {
       setErrorMessage(
@@ -817,20 +819,8 @@ export function RegistrationWizard({
       if (emailRes.data.user && emailRes.data.session) {
         sessionUser = emailRes.data.user;
       } else {
-        const signupRes = await supabase.auth.verifyOtp({
-          email: existingAccountRecoveryEmail,
-          token: cleanCode,
-          type: "signup",
-        });
-        if (signupRes.data.user && signupRes.data.session) {
-          sessionUser = signupRes.data.user;
-        } else {
-          const errMsg =
-            signupRes.error?.message ||
-            emailRes.error?.message ||
-            "Code invalide ou expiré.";
-          throw new Error(translateAuthError(errMsg));
-        }
+        const errMsg = emailRes.error?.message || "Code invalide ou expiré.";
+        throw new Error(translateAuthError(errMsg));
       }
 
       if (password.length >= 8) {
@@ -899,20 +889,8 @@ export function RegistrationWizard({
       if (signupRes.data.user && signupRes.data.session) {
         verifiedSessionUser = signupRes.data.user;
       } else {
-        const emailRes = await supabase.auth.verifyOtp({
-          email: pendingCredentials.email,
-          token: cleanCode,
-          type: "email",
-        });
-        if (emailRes.data.user && emailRes.data.session) {
-          verifiedSessionUser = emailRes.data.user;
-        } else {
-          const errMsg =
-            emailRes.error?.message ||
-            signupRes.error?.message ||
-            "Code invalide ou expiré.";
-          throw new Error(translateAuthError(errMsg));
-        }
+        const errMsg = signupRes.error?.message || "Code invalide ou expiré.";
+        throw new Error(translateAuthError(errMsg));
       }
 
       const { error: provisionalError } = await supabase.rpc(
@@ -1024,10 +1002,7 @@ export function RegistrationWizard({
     setErrorMessage(null);
     try {
       const supabase = createSupabaseBrowserClient();
-      const emailRedirectTo =
-        typeof window !== "undefined"
-          ? `${window.location.origin}/auth/callback?next=/inscription`
-          : undefined;
+      const emailRedirectTo = getAuthRedirectUrl("/inscription");
       const { error } = await supabase.auth.resend({
         type: "signup",
         email: targetEmail,
@@ -1356,7 +1331,10 @@ export function RegistrationWizard({
   // =========================================================================
   if (submittedSuccess) {
     return (
-      <div className="mx-auto max-w-lg overflow-hidden rounded-3xl bg-[#071124] p-7 text-center text-white shadow-2xl sm:p-10">
+      <div
+        dir={isRtl ? "rtl" : "ltr"}
+        className="mx-auto max-w-lg overflow-hidden rounded-3xl bg-[#071124] p-7 text-center text-white shadow-2xl sm:p-10"
+      >
         <div className="mb-4 flex justify-center">
           <Image
             src="/images/logo-livret-express.png"
@@ -1372,37 +1350,28 @@ export function RegistrationWizard({
         </div>
 
         <h1 className="mt-6 text-2xl font-extrabold leading-tight sm:text-[26px]">
-          Demande d&apos;inscription envoyée !
+          {regT.successTitle}
         </h1>
 
         <p className="mt-3 text-sm leading-relaxed text-slate-200">
-          Votre dossier{" "}
+          {regT.successSubtitleBeforeProfile}{" "}
           <strong className="text-[#F5B700]">{activeProfileMeta.title}</strong>{" "}
-          a été transmis avec succès. Il est actuellement :
+          {regT.successSubtitleAfterProfile}
         </p>
 
         <p className="mt-1 text-base font-bold text-white">
-          En attente de vérification par notre équipe.
+          {regT.successPendingLine}
         </p>
 
-        <div className="mt-6 space-y-2 rounded-2xl border border-white/15 bg-white/10 p-4 text-left text-xs leading-relaxed text-slate-100">
+        <div className="mt-6 space-y-2 rounded-2xl border border-white/15 bg-white/10 p-4 text-start text-xs leading-relaxed text-slate-100">
           {profileChoice === "merchant" && (
             <p>
-              Formule choisie :{" "}
-              <strong className="text-[#F5B700]">
-                {activePlan.name} ({formatXaf(activePlan.priceXaf)} / mois)
-              </strong>{" "}
-              — Mode de paiement prévu :{" "}
+              {activePlan.name} ({formatXaf(activePlan.priceXaf)} {regT.perMonth}) —{" "}
               <strong className="text-white">
                 {paymentMethodLabel(intendedPaymentProvider)}
               </strong>
-              .
             </p>
           )}
-          <p>
-            Vous pourrez suivre l’avancement de la validation dans votre espace
-            ou recevoir une notification dès que votre compte sera approuvé.
-          </p>
         </div>
 
         <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:justify-center">
@@ -1410,14 +1379,14 @@ export function RegistrationWizard({
             href="/statut-compte"
             className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full bg-[#F5B700] px-6 text-sm font-bold text-[#071124] transition hover:bg-[#ffca28]"
           >
-            Voir le statut de ma demande
+            {regT.trackMyApplicationBtn}
           </Link>
           <Link
             href="/"
             className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full border border-white/25 bg-white/10 px-6 text-sm font-semibold text-white transition hover:bg-white/20"
           >
             <Home className="h-4 w-4" />
-            Retour à l&apos;accueil
+            {regT.backHomeBtn}
           </Link>
         </div>
       </div>
@@ -1429,7 +1398,10 @@ export function RegistrationWizard({
   // =========================================================================
   if (step === 0) {
     return (
-      <div className="mx-auto max-w-2xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl">
+      <div
+        dir={isRtl ? "rtl" : "ltr"}
+        className="mx-auto max-w-2xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl"
+      >
         {/* Bandeau Hero bleu nuit + image livreur */}
         <div className="relative overflow-hidden bg-[#061328] px-6 pb-8 pt-7 text-white sm:px-8">
           <div className="pointer-events-none absolute inset-0">
@@ -1446,38 +1418,41 @@ export function RegistrationWizard({
           {/* Vague dorée décorative en bas du bandeau */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute -bottom-10 right-0 h-24 w-48 rounded-tl-[80px] bg-[#F5B700]"
+            className="pointer-events-none absolute -bottom-10 end-0 h-24 w-48 rounded-tl-[80px] bg-[#F5B700]"
           />
 
-          <div className="relative z-10 max-w-md space-y-2">
-            <Image
-              src="/images/logo-livret-express.png"
-              alt="LIVRET EXPRESS"
-              width={148}
-              height={48}
-              priority
-              className="h-9 w-auto object-contain"
-            />
-            <h1 className="text-2xl font-extrabold sm:text-[28px]">
-              Créer un compte
-            </h1>
-            <p className="text-xs leading-relaxed text-slate-200 sm:text-sm">
-              Rejoignez LIVRET EXPRESS et gérez vos commandes, stocks et
-              livraisons en toute simplicité.
-            </p>
+          <div className="relative z-10 flex items-start justify-between gap-3">
+            <div className="max-w-md space-y-2">
+              <Image
+                src="/images/logo-livret-express.png"
+                alt="LIVRET EXPRESS"
+                width={148}
+                height={48}
+                priority
+                className="h-9 w-auto object-contain"
+              />
+              <h1 className="text-2xl font-extrabold sm:text-[28px]">
+                {regT.heroTitle}
+              </h1>
+              <p className="text-xs leading-relaxed text-slate-200 sm:text-sm">
+                {regT.heroSubtitle}
+              </p>
+            </div>
+            <LanguageSwitcher variant="dark" compact />
           </div>
         </div>
 
         {/* Cartes de choix de profil */}
         <div className="space-y-5 p-6 sm:p-8">
           <h2 className="text-lg font-extrabold text-[#0B1B36]">
-            Choisissez votre profil
+            {regT.chooseProfileTitle}
           </h2>
 
           <div className="space-y-3">
             {PROFILE_CARDS.map((card) => {
               const Icon = card.icon;
               const selected = profileChoice === card.id;
+              const locCard = regT.profiles[card.id];
               return (
                 <button
                   key={card.id}
@@ -1486,7 +1461,7 @@ export function RegistrationWizard({
                     setProfileChoice(card.id);
                     setErrorMessage(null);
                   }}
-                  className={`flex w-full items-center gap-4 rounded-2xl border-2 p-4 text-left transition ${
+                  className={`flex w-full items-center gap-4 rounded-2xl border-2 p-4 text-start transition ${
                     selected
                       ? "border-[#F5B700] bg-[#FFFDF2] shadow-sm"
                       : "border-slate-200 bg-white hover:border-slate-300"
@@ -1504,10 +1479,10 @@ export function RegistrationWizard({
 
                   <span className="min-w-0 flex-1">
                     <span className="block text-[15px] font-bold text-[#0B1B36]">
-                      {card.title}
+                      {locCard.title}
                     </span>
                     <span className="mt-0.5 block text-xs text-slate-600 sm:text-sm">
-                      {card.subtitle}
+                      {locCard.subtitle}
                     </span>
                   </span>
 
@@ -1526,10 +1501,7 @@ export function RegistrationWizard({
           </div>
 
           <p className="rounded-xl bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600">
-            Les comptes internes <strong>Direction</strong> et{" "}
-            <strong>Administrateur</strong> ne s&apos;inscrivent pas depuis
-            cet écran public : ils sont créés uniquement en interne par la
-            Direction.
+            {regT.internalAccountsNote}
           </p>
 
           {errorMessage && (
@@ -1545,9 +1517,7 @@ export function RegistrationWizard({
             type="button"
             onClick={() => {
               if (!profileChoice) {
-                setErrorMessage(
-                  "Veuillez sélectionner votre profil (Commerçant, Livreur ou Closer) pour continuer."
-                );
+                setErrorMessage(regT.selectProfileError);
                 return;
               }
               setErrorMessage(null);
@@ -1555,17 +1525,17 @@ export function RegistrationWizard({
             }}
             className="inline-flex min-h-[50px] w-full items-center justify-center gap-2 rounded-full bg-[#F5B700] px-6 text-base font-bold text-[#071124] shadow-md transition hover:bg-[#ffca28]"
           >
-            <span>Continuer</span>
-            <ArrowRight className="h-5 w-5" />
+            <span>{regT.continueBtn}</span>
+            <ArrowRight className={`h-5 w-5 ${isRtl ? "rotate-180" : ""}`} />
           </button>
 
           <p className="text-center text-sm text-slate-600">
-            Vous avez déjà un compte ?{" "}
+            {regT.alreadyAccount}{" "}
             <Link
               href="/connexion"
               className="font-bold text-[#1D63DC] hover:underline"
             >
-              Se connecter
+              {regT.signInLink}
             </Link>
           </p>
         </div>
@@ -1578,11 +1548,12 @@ export function RegistrationWizard({
   // =========================================================================
   return (
     <form
+      dir={isRtl ? "rtl" : "ltr"}
       onSubmit={handleFinalSubmit}
       className="mx-auto max-w-2xl overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-xl"
     >
       {/* En-tête bleu nuit du parcours */}
-      <div className="flex items-center justify-between bg-[#071124] px-5 py-4 text-white sm:px-7">
+      <div className="flex items-center justify-between gap-2 bg-[#071124] px-4 py-4 text-white sm:px-7">
         <button
           type="button"
           onClick={() => {
@@ -1593,10 +1564,10 @@ export function RegistrationWizard({
               setStep((prev) => (prev - 1) as 0 | 1 | 2 | 3 | 4);
             }
           }}
-          aria-label="Revenir à l'étape précédente"
-          className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 disabled:opacity-40"
+          aria-label={regT.prevStepAria}
+          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 disabled:opacity-40"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} />
         </button>
 
         <Image
@@ -1607,12 +1578,15 @@ export function RegistrationWizard({
           className="h-8 w-auto object-contain"
         />
 
-        <Link
-          href="/"
-          className="text-xs font-semibold text-slate-300 hover:text-white"
-        >
-          Accueil
-        </Link>
+        <div className="flex items-center gap-2">
+          <LanguageSwitcher variant="dark" compact />
+          <Link
+            href="/"
+            className="text-xs font-semibold text-slate-300 hover:text-white"
+          >
+            {regT.homeLink}
+          </Link>
+        </div>
       </div>
 
       {/* Sous-en-tête profil + stepper numéroté 1 - 2 - 3 - 4 */}
@@ -1626,7 +1600,7 @@ export function RegistrationWizard({
               {activeProfileMeta.badgeLabel}
             </h1>
             <p className="text-xs font-medium text-slate-600">
-              Étape {step} sur 4 — {STEP_LABELS[step as 1 | 2 | 3 | 4]}
+              {step} / 4 — {regT.stepLabels[step as 1 | 2 | 3 | 4]}
             </p>
           </div>
         </div>
@@ -1667,10 +1641,12 @@ export function RegistrationWizard({
         {activeUser && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-xs text-slate-800">
             <div className="flex items-center gap-2">
-              <CheckCircle2 className="h-4 w-4 shrink-0 text-[#16A34A]" />
-              <span>
-                Session active : <strong>{activeUser.email}</strong>. Vous pouvez
-                poursuivre avec ce compte ou saisir une autre adresse e-mail.
+              <span className="text-sm font-bold text-[#0B1B36]">
+                {regT.activeSessionBeforeEmail}{" "}
+                <strong dir="ltr">{activeUser.email}</strong>
+              </span>
+              <span className="text-xs text-slate-600">
+                {regT.activeSessionAfterEmail}
               </span>
             </div>
             <button
@@ -1688,7 +1664,7 @@ export function RegistrationWizard({
               className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
             >
               <LogOut className="h-3 w-3" />
-              Nouveau compte
+              {regT.newAccountBtn}
             </button>
           </div>
         )}
@@ -1702,21 +1678,21 @@ export function RegistrationWizard({
             {/* Informations personnelles */}
             <div className="space-y-4">
               <h2 className="text-base font-extrabold text-[#0B1B36]">
-                Informations personnelles
+                {regT.personalInfoTitle}
               </h2>
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[#0B1B36]">
                     <User className="h-3.5 w-3.5 text-slate-500" />
-                    Nom <span className="text-red-600">*</span>
+                    {regT.lastNameLabel} <span className="text-red-600">*</span>
                   </label>
                   <input
                     type="text"
                     required
                     value={lastName}
                     onChange={(e) => setLastName(e.target.value)}
-                    placeholder="Ex. : Moussa"
+                    placeholder={regT.lastNamePlaceholder}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#071124] focus:ring-2 focus:ring-[#F5B700]/30"
                   />
                 </div>
@@ -1724,23 +1700,23 @@ export function RegistrationWizard({
                 <div>
                   <label className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[#0B1B36]">
                     <User className="h-3.5 w-3.5 text-slate-500" />
-                    Prénom <span className="text-red-600">*</span>
+                    {regT.firstNameLabel} <span className="text-red-600">*</span>
                   </label>
                   <input
                     type="text"
                     required
                     value={firstName}
                     onChange={(e) => setFirstName(e.target.value)}
-                    placeholder="Ex. : Ali"
+                    placeholder={regT.firstNamePlaceholder}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#071124] focus:ring-2 focus:ring-[#F5B700]/30"
                   />
                 </div>
 
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#0B1B36]">
-                    Numéro de téléphone <span className="text-red-600">*</span>
+                    {regT.phoneLabel} <span className="text-red-600">*</span>
                   </label>
-                  <div className="flex overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-[#071124] focus-within:ring-2 focus-within:ring-[#F5B700]/30">
+                  <div dir="ltr" className="flex overflow-hidden rounded-xl border border-slate-300 bg-white focus-within:border-[#071124] focus-within:ring-2 focus-within:ring-[#F5B700]/30">
                     <span className="inline-flex items-center gap-1.5 border-r border-slate-200 bg-slate-50 px-3 text-xs font-bold text-[#0B1B36]">
                       <span
                         aria-hidden="true"
@@ -1757,7 +1733,7 @@ export function RegistrationWizard({
                       required
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
-                      placeholder="Ex. : 66 00 00 00"
+                      placeholder={regT.phonePlaceholder}
                       className="w-full px-3 py-2.5 text-sm outline-none"
                     />
                   </div>
@@ -1765,14 +1741,15 @@ export function RegistrationWizard({
 
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#0B1B36]">
-                    Adresse e-mail <span className="text-red-600">*</span>
+                    {regT.emailLabel} <span className="text-red-600">*</span>
                   </label>
                   <input
                     type="email"
+                    dir="ltr"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="Ex. : contact@boutique.com"
+                    placeholder={regT.emailPlaceholder}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#071124] focus:ring-2 focus:ring-[#F5B700]/30"
                   />
                 </div>
@@ -1780,7 +1757,7 @@ export function RegistrationWizard({
                 <div className="sm:col-span-2">
                   <label className="mb-1 flex items-center gap-1.5 text-xs font-bold text-[#0B1B36]">
                     <MapPin className="h-3.5 w-3.5 text-slate-500" />
-                    <span>Quartier (résidence / activité)</span>
+                    <span>{regT.districtLabel}</span>
                     <span className="text-red-600">*</span>
                   </label>
                   <input
@@ -1990,11 +1967,11 @@ export function RegistrationWizard({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-sm font-extrabold text-[#0B1B36]">
                   <Lock className="h-4 w-4 text-[#F5B700]" />
-                  <span>Sécurité du compte</span>
+                  <span>{regT.securityTitle}</span>
                 </div>
                 {isSameExistingUser && (
                   <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800">
-                    Mot de passe déjà défini (optionnel pour modifier)
+                    {regT.passwordAlreadySetBadge}
                   </span>
                 )}
               </div>
@@ -2002,7 +1979,7 @@ export function RegistrationWizard({
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#0B1B36]">
-                    Mot de passe{" "}
+                    {regT.passwordLabel}{" "}
                     {requiresPasswordInput && (
                       <span className="text-red-600">*</span>
                     )}
@@ -2016,15 +1993,15 @@ export function RegistrationWizard({
                       placeholder={
                         requiresPasswordInput
                           ? "••••••••"
-                          : "Laisser vide pour conserver l'actuel"
+                          : regT.keepCurrentPasswordPlaceholder
                       }
-                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 pr-10 text-sm outline-none focus:border-[#071124] focus:ring-2 focus:ring-[#F5B700]/30"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 pe-10 text-sm outline-none focus:border-[#071124] focus:ring-2 focus:ring-[#F5B700]/30"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((prev) => !prev)}
-                      aria-label="Afficher ou masquer le mot de passe"
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
+                      aria-label={regT.showHidePasswordAria}
+                      className="absolute end-3 top-1/2 -translate-y-1/2 text-slate-500 hover:text-slate-800"
                     >
                       {showPassword ? (
                         <EyeOff className="h-4 w-4" />
@@ -2037,7 +2014,7 @@ export function RegistrationWizard({
 
                 <div>
                   <label className="mb-1 block text-xs font-bold text-[#0B1B36]">
-                    Confirmer le mot de passe{" "}
+                    {regT.confirmPasswordLabel}{" "}
                     {requiresPasswordInput && (
                       <span className="text-red-600">*</span>
                     )}
@@ -2050,7 +2027,7 @@ export function RegistrationWizard({
                     placeholder={
                       requiresPasswordInput
                         ? "••••••••"
-                        : "Confirmer le nouveau mot de passe"
+                        : regT.confirmNewPasswordPlaceholder
                     }
                     className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-[#071124] focus:ring-2 focus:ring-[#F5B700]/30"
                   />
@@ -2060,7 +2037,7 @@ export function RegistrationWizard({
               {(requiresPasswordInput || password.length > 0) && (
                 <div className="rounded-xl bg-[#F4F7FA] p-3 text-xs text-slate-700">
                   <p className="font-bold text-[#0B1B36]">
-                    Le mot de passe doit contenir :
+                    {regT.passwordRulesTitle}
                   </p>
                   <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
                     <li className="flex items-center gap-2">
@@ -2073,7 +2050,7 @@ export function RegistrationWizard({
                       >
                         <Check className="h-2.5 w-2.5 stroke-[3]" />
                       </span>
-                      <span>Au moins 8 caractères</span>
+                      <span>{regT.passwordMinLenRule}</span>
                     </li>
                     <li className="flex items-center gap-2">
                       <span
@@ -2143,12 +2120,12 @@ export function RegistrationWizard({
           <div className="space-y-5">
             <div>
               <h2 className="text-lg font-extrabold text-[#0B1B36]">
-                Pièces d&apos;identité
+                {regT.idTitle}
               </h2>
               <p className="mt-0.5 text-xs text-slate-600 sm:text-sm">
                 {idDocType === "passport"
-                  ? "Filmez en direct uniquement la page d'identité (avec photo et numéro) de votre passeport. Aucun verso n'est demandé."
-                  : "Filmez directement le recto et le verso de votre NNI avec votre caméra. L'importation d'image est désactivée."}
+                  ? regT.idDescPassport
+                  : regT.idDescNni}
               </p>
             </div>
 
@@ -2264,19 +2241,17 @@ export function RegistrationWizard({
           <div className="space-y-5">
             <div>
               <h2 className="text-lg font-extrabold text-[#0B1B36]">
-                Selfie de vérification automatique
+                {regT.selfieTitle}
               </h2>
               <p className="mt-0.5 text-xs text-slate-600 sm:text-sm">
-                Regardez la caméra bien en face : l&apos;application vérifie
-                automatiquement qu&apos;il s&apos;agit d&apos;une personne
-                humaine vivante puis prend la photo.
+                {regT.selfieSubtitle}
               </p>
             </div>
 
             <KycLiveCameraCapture
               kind="selfie"
-              label="Selfie en direct (vérification humaine)"
-              description="Centrez votre visage dans l'ovale et clignez des yeux : la capture se déclenche automatiquement."
+              label={regT.selfieLabel}
+              description={regT.selfieDesc}
               file={selfieFile}
               onChange={setSelfieFile}
               autoStart
@@ -2285,12 +2260,12 @@ export function RegistrationWizard({
             <div className="rounded-2xl border border-blue-200 bg-[#EFF6FF] p-4 text-xs text-[#1E3A8A]">
               <p className="flex items-center gap-1.5 font-bold">
                 <Info className="h-4 w-4 text-[#1D63DC]" />
-                Conseils :
+                {regT.selfieTipsTitle}
               </p>
-              <ul className="mt-1.5 list-disc space-y-1 pl-5">
-                <li>Votre visage doit être bien visible.</li>
-                <li>Évitez les lunettes de soleil ou un chapeau.</li>
-                <li>Utilisez un endroit bien éclairé.</li>
+              <ul className="mt-1.5 list-disc space-y-1 ps-5">
+                {regT.selfieTips.map((tip) => (
+                  <li key={tip}>{tip}</li>
+                ))}
               </ul>
             </div>
           </div>
@@ -2568,25 +2543,22 @@ export function RegistrationWizard({
                   <div className="w-full space-y-3">
                     <div>
                       <p className="font-bold">
-                        Confirmation e-mail requise ({pendingCredentials.email})
+                        {regT.emailConfirmTitle(pendingCredentials.email)}
                       </p>
                       <p className="mt-1 text-xs leading-relaxed">
-                        Vos pièces d&apos;identité et votre selfie sont prêts et
-                        conservés ici. Saisissez le{" "}
-                        <strong>code de confirmation</strong> reçu par e-mail
-                        (ou cliquez sur le lien dans votre boîte mail / spams),
-                        puis soumettez votre dossier.
+                        {regT.emailConfirmHint}
                       </p>
                     </div>
 
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                       <input
                         type="text"
+                        dir="ltr"
                         inputMode="numeric"
                         maxLength={8}
                         value={emailOtpCode}
                         onChange={(e) => setEmailOtpCode(e.target.value)}
-                        placeholder="Code reçu (ex. : 123456)"
+                        placeholder={regT.codePlaceholder}
                         className="w-full rounded-xl border border-amber-400 bg-white px-3.5 py-2 text-sm font-bold tracking-widest text-[#0B1B36] outline-none focus:border-[#071124] sm:max-w-[220px]"
                       />
                       <button
@@ -2595,9 +2567,7 @@ export function RegistrationWizard({
                         onClick={() => void handleVerifyEmailOtp()}
                         className="inline-flex min-h-[40px] items-center justify-center rounded-xl bg-[#071124] px-4 py-2 text-xs font-bold text-[#F5B700] transition hover:bg-[#0f2246] disabled:cursor-not-allowed disabled:opacity-50"
                       >
-                        {isVerifyingOtp
-                          ? "Vérification..."
-                          : "Confirmer avec le code"}
+                        {isVerifyingOtp ? regT.verifyingBtn : regT.confirmCodeBtn}
                       </button>
                     </div>
 
@@ -2609,10 +2579,10 @@ export function RegistrationWizard({
                         className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400 bg-white px-3 py-1.5 text-xs font-bold text-[#0B1B36] hover:bg-amber-100 disabled:opacity-50"
                       >
                         {isResendingEmail
-                          ? "Envoi en cours..."
+                          ? regT.sendingBtn
                           : resendCooldownSec > 0
-                            ? `Patienter (${resendCooldownSec}s)`
-                            : "Renvoyer l'e-mail / code"}
+                            ? regT.waitSeconds(resendCooldownSec)
+                            : regT.resendBtn}
                       </button>
 
                       <button
@@ -2622,8 +2592,8 @@ export function RegistrationWizard({
                         className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400 bg-white px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-50"
                       >
                         {isCheckingConfirmation
-                          ? "Vérification..."
-                          : "J'ai déjà cliqué sur le lien"}
+                          ? regT.checkingBtn
+                          : regT.alreadyClickedLinkBtn}
                       </button>
 
                       <button
@@ -2634,7 +2604,7 @@ export function RegistrationWizard({
                         }}
                         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                       >
-                        Corriger e-mail / mot de passe
+                        {regT.fixEmailPasswordBtn}
                       </button>
                     </div>
 
@@ -2656,15 +2626,14 @@ export function RegistrationWizard({
 
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 text-xs text-slate-800">
               <p className="font-bold text-[#064E2B]">
-                Validation par notre équipe :
+                {regT.teamValidationTitle}
               </p>
               <p className="mt-1">
-                Votre demande et vos{" "}
-                {idDocType === "passport"
-                  ? "2 captures caméra (Passeport + Selfie humain)"
-                  : "3 captures caméra (NNI recto/verso + Selfie humain)"}{" "}
-                sont envoyées de manière sécurisée pour vérification manuelle
-                avant l&apos;activation de votre compte.
+                {regT.teamValidationDesc(
+                  idDocType === "passport"
+                    ? regT.passportCountText
+                    : regT.nniCountText
+                )}
               </p>
             </div>
           </div>
@@ -2682,14 +2651,9 @@ export function RegistrationWizard({
         {step === 1 && existingAccountRecoveryEmail && (
           <div className="space-y-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
             <p className="font-bold">
-              Reprendre votre inscription sur ({existingAccountRecoveryEmail})
+              {regT.recoveryTitle(existingAccountRecoveryEmail)}
             </p>
-            <p className="leading-relaxed">
-              Si vous avez déjà commencé une inscription avant sans la terminer
-              ou si vous avez oublié le mot de passe précédent, recevez un{" "}
-              <strong>code temporaire par e-mail</strong> pour reprendre tout de
-              suite avec votre nouveau mot de passe saisi ci-dessus :
-            </p>
+            <p className="leading-relaxed">{regT.recoveryHint}</p>
 
             <div className="flex flex-wrap gap-2">
               <button
@@ -2699,12 +2663,12 @@ export function RegistrationWizard({
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#071124] px-3.5 py-2 text-xs font-bold text-[#F5B700] hover:bg-[#0f2246] disabled:opacity-50"
               >
                 {isSendingRecoveryOtp
-                  ? "Envoi du code..."
+                  ? regT.sendingCodeBtn
                   : resendCooldownSec > 0
-                    ? `Patienter (${resendCooldownSec}s)`
+                    ? regT.waitSeconds(resendCooldownSec)
                     : recoveryOtpSent
-                      ? "Renvoyer le code par e-mail"
-                      : "Recevoir un code par e-mail"}
+                      ? regT.resendRecoveryCodeBtn
+                      : regT.sendRecoveryCodeBtn}
               </button>
 
               <button
@@ -2714,17 +2678,17 @@ export function RegistrationWizard({
                 className="inline-flex items-center gap-1.5 rounded-xl border border-amber-400 bg-white px-3.5 py-2 text-xs font-bold text-[#0B1B36] hover:bg-amber-100 disabled:opacity-50"
               >
                 {isResendingEmail
-                  ? "Envoi..."
+                  ? regT.sendingBtn
                   : resendCooldownSec > 0
-                    ? `Patienter (${resendCooldownSec}s)`
-                    : "Renvoyer le lien d'inscription"}
+                    ? regT.waitSeconds(resendCooldownSec)
+                    : regT.resendSignupLinkBtn}
               </button>
 
               <Link
                 href="/connexion"
                 className="inline-flex items-center rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
               >
-                Aller à la connexion
+                {regT.goToLoginBtn}
               </Link>
             </div>
 
@@ -2737,11 +2701,12 @@ export function RegistrationWizard({
             <div className="flex flex-col gap-2 pt-1 sm:flex-row sm:items-center">
               <input
                 type="text"
+                dir="ltr"
                 inputMode="numeric"
                 maxLength={8}
                 value={recoveryOtpCode}
                 onChange={(e) => setRecoveryOtpCode(e.target.value)}
-                placeholder="Code reçu (ex. : 123456)"
+                placeholder={regT.codePlaceholder}
                 className="w-full rounded-xl border border-amber-400 bg-white px-3.5 py-2 text-sm font-bold tracking-widest text-[#0B1B36] outline-none focus:border-[#071124] sm:max-w-[220px]"
               />
               <button
@@ -2753,8 +2718,8 @@ export function RegistrationWizard({
                 className="inline-flex min-h-[40px] items-center justify-center rounded-xl bg-[#16A34A] px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
               >
                 {isVerifyingRecoveryOtp
-                  ? "Vérification..."
-                  : "Valider le code et continuer"}
+                  ? regT.verifyingBtn
+                  : regT.validateRecoveryCodeBtn}
               </button>
             </div>
           </div>
@@ -2775,8 +2740,8 @@ export function RegistrationWizard({
             }}
             className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            <ArrowLeft className="h-4 w-4" />
-            Précédent
+            <ArrowLeft className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} />
+            {regT.prevBtn}
           </button>
 
           {step === 1 && (
@@ -2787,11 +2752,9 @@ export function RegistrationWizard({
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[#F5B700] px-7 py-2.5 text-sm font-bold text-[#071124] shadow-sm transition hover:bg-[#ffca28] disabled:opacity-50"
             >
               <span>
-                {isCreatingAccount
-                  ? "Préparation du compte..."
-                  : "Suivant"}
+                {isCreatingAccount ? regT.preparingAccountBtn : regT.nextBtn}
               </span>
-              <ArrowRight className="h-4 w-4" />
+              <ArrowRight className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} />
             </button>
           )}
 
@@ -2801,8 +2764,8 @@ export function RegistrationWizard({
               onClick={handleStep2Continue}
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[#F5B700] px-7 py-2.5 text-sm font-bold text-[#071124] shadow-sm transition hover:bg-[#ffca28]"
             >
-              <span>Suivant</span>
-              <ArrowRight className="h-4 w-4" />
+              <span>{regT.nextBtn}</span>
+              <ArrowRight className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} />
             </button>
           )}
 
@@ -2812,8 +2775,8 @@ export function RegistrationWizard({
               onClick={handleStep3Continue}
               className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[#F5B700] px-7 py-2.5 text-sm font-bold text-[#071124] shadow-sm transition hover:bg-[#ffca28]"
             >
-              <span>Suivant</span>
-              <ArrowRight className="h-4 w-4" />
+              <span>{regT.nextBtn}</span>
+              <ArrowRight className={`h-4 w-4 ${isRtl ? "rotate-180" : ""}`} />
             </button>
           )}
 
@@ -2831,13 +2794,13 @@ export function RegistrationWizard({
               <Check className="h-4 w-4 stroke-[3]" />
               <span>
                 {isSubmittingDossier
-                  ? "Envoi en cours..."
+                  ? regT.submittingBtn
                   : awaitingEmailVerification &&
                       (profileChoice !== "merchant" || paymentMethodConfirmed)
-                    ? "Confirmez d'abord votre e-mail ci-dessus"
+                    ? regT.confirmEmailFirstBtn
                     : profileChoice === "merchant" && !paymentMethodConfirmed
-                      ? "Passer au paiement & soumettre"
-                      : "Soumettre ma demande"}
+                      ? regT.payAndSubmitBtn
+                      : regT.submitApplicationBtn}
               </span>
             </button>
           )}

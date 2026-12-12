@@ -27,7 +27,7 @@ export async function reconcileCourierCashAction(input: {
     return {
       ok: false,
       error:
-        "Accès réservé à la Direction ou à un Administrateur habilité (can_reconcile_cash).",
+        "Accès réservé à la Direction ou à un Administrateur autorisé pour la caisse.",
     };
   }
 

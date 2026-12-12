@@ -112,8 +112,8 @@ export function LanguageSwitcher({
       {open && (
         <div
           role="listbox"
-          aria-label="Choisir une langue"
-          className="absolute right-0 z-50 mt-1.5 w-36 overflow-hidden rounded-2xl border border-slate-200 bg-white py-1 text-slate-800 shadow-xl"
+          aria-label="Language"
+          className="absolute end-0 z-50 mt-1.5 w-36 overflow-hidden rounded-2xl border border-slate-200 bg-white py-1 text-slate-800 shadow-xl"
         >
           {LANGUAGES.map((item) => {
             const active = item.code === lang;

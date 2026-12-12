@@ -106,11 +106,11 @@ export function CashReconciliationBoard({
   const missingSettings: string[] = [];
   if (!activeRule) {
     missingSettings.push(
-      "Aucune règle comptable active (accounting_rules) n'est publiée par la Direction."
+      "Aucune règle comptable active n'est encore publiée par la Direction."
     );
   } else if (activeRule.max_courier_cash_holding_xaf === null) {
     missingSettings.push(
-      "Le plafond d'espèces Livreur (max_courier_cash_holding_xaf) n'est pas configuré dans la règle active."
+      "Le plafond d'espèces en main par livreur n'est pas encore configuré par la Direction."
     );
   }
 
