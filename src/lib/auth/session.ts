@@ -1,10 +1,10 @@
 import { redirect } from "next/navigation";
 import {
+  getDefaultWorkspacePath,
   hasAdminPermission,
   hasCloserCapability,
   hasCourierCapability,
   isMerchantRole,
-  isMergedCourierCloser,
   type AdminPermissionKey,
   type UserRole,
 } from "@/lib/auth/roles";
@@ -35,35 +35,7 @@ export interface WorkspaceContext {
   pendingLegalReacceptance?: PendingLegalReacceptance | null;
 }
 
-export { hasAdminPermission, isMerchantRole };
-
-export function getDefaultWorkspacePath(
-  ctx: Pick<WorkspaceContext, "profile" | "subscription">
-): string {
-  const { role, account_status } = ctx.profile;
-
-  if (account_status !== "approved") {
-    return "/statut-compte";
-  }
-
-  if (role === "direction") return "/direction";
-  if (role === "admin") return "/admin";
-  if (isMergedCourierCloser(ctx.profile)) return "/closer";
-  if (hasCloserCapability(ctx.profile)) return "/closer";
-  if (hasCourierCapability(ctx.profile)) return "/livreur";
-
-  if (isMerchantRole(role)) {
-    if (!ctx.subscription) {
-      return "/abonnement/selection";
-    }
-    if (ctx.subscription.status === "pending_initial_payment") {
-      return "/abonnement/paiement";
-    }
-    return "/commercant";
-  }
-
-  return "/statut-compte";
-}
+export { getDefaultWorkspacePath, hasAdminPermission, isMerchantRole };
 
 /**
  * Charge l'utilisateur authentifié et son contexte complet côté serveur.

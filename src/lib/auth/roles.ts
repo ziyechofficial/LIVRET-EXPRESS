@@ -46,6 +46,7 @@ export const ROLE_LABELS_FR: Record<UserRole, string> = {
 type ProfileRow = Database["public"]["Tables"]["profiles"]["Row"];
 type AdminPermissionsRow =
   Database["public"]["Tables"]["admin_permissions"]["Row"];
+type SubscriptionRow = Database["public"]["Tables"]["subscriptions"]["Row"];
 
 export function isMerchantRole(role: UserRole): boolean {
   return (
@@ -133,4 +134,36 @@ export function hasAdminPermission(
     return false;
   }
   return Boolean(ctx.adminPermissions[permission]);
+}
+
+export function getDefaultWorkspacePath(ctx: {
+  profile: Pick<
+    ProfileRow,
+    "role" | "account_status" | "can_close" | "can_deliver"
+  >;
+  subscription: Pick<SubscriptionRow, "status"> | null;
+}): string {
+  const { role, account_status } = ctx.profile;
+
+  if (account_status !== "approved") {
+    return "/statut-compte";
+  }
+
+  if (role === "direction") return "/direction";
+  if (role === "admin") return "/admin";
+  if (isMergedCourierCloser(ctx.profile)) return "/closer";
+  if (hasCloserCapability(ctx.profile)) return "/closer";
+  if (hasCourierCapability(ctx.profile)) return "/livreur";
+
+  if (isMerchantRole(role)) {
+    if (!ctx.subscription) {
+      return "/abonnement/selection";
+    }
+    if (ctx.subscription.status === "pending_initial_payment") {
+      return "/abonnement/paiement";
+    }
+    return "/commercant";
+  }
+
+  return "/statut-compte";
 }

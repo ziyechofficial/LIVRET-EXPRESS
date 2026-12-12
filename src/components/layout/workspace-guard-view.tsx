@@ -4,7 +4,8 @@ import Link from "next/link";
 import { ShieldAlert } from "lucide-react";
 import { BrandHeader } from "@/components/brand/brand-header";
 import { SupabaseNotice } from "@/components/ui/supabase-notice";
-import { getDefaultWorkspacePath, type WorkspaceContext } from "@/lib/auth/session";
+import { getDefaultWorkspacePath } from "@/lib/auth/roles";
+import type { WorkspaceContext } from "@/lib/auth/session";
 import { AUTH_TRANSLATIONS } from "@/lib/i18n/app-translations";
 import { useAppLanguage } from "@/lib/i18n/translations";
 

@@ -1,8 +1,8 @@
 // Service Worker minimal de LIVRET EXPRESS (Étape 1)
 // Prépare l'installation PWA sans mettre en cache les requêtes API ou authentifiées.
 
-const CACHE_NAME = "livret-express-shell-v1";
-const SHELL_ASSETS = ["/", "/manifest.json"];
+const CACHE_NAME = "livret-express-shell-v2";
+const SHELL_ASSETS = ["/manifest.json"];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -32,8 +32,9 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Ne jamais mettre en cache les routes API ni les requêtes dynamiques sensibles
-  if (url.pathname.startsWith("/api/")) {
+  // Ne jamais mettre en cache les navigations HTML Next.js ni les routes API
+  // afin d'éviter le chargement de chunks obsolètes après un déploiement.
+  if (request.mode === "navigate" || url.pathname.startsWith("/api/")) {
     return;
   }
 
